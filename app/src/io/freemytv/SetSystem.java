@@ -465,6 +465,8 @@ final class SetSystem {
                 .about(Ui.tr("This product uses the TMDB API but is not endorsed or certified by TMDB.")));
         p.add(SetRow.info("c.watchmode", "Watchmode").icon("doc")
                 .about(Ui.tr("Links to the titles by Watchmode.")));
+        p.add(SetRow.info("c.omdb", "OMDb").icon("doc")
+                .about(Ui.tr("Ratings by OMDb (IMDb and Rotten Tomatoes).")));
         p.add(SetRow.info("c.meteo", "Open-Meteo").icon("doc")
                 .about(Ui.tr("Weather by Open-Meteo.com (CC BY 4.0).")));
         p.add(SetRow.info("c.binance", "Binance").icon("doc")

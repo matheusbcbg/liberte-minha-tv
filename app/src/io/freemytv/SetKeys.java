@@ -20,7 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The TMDB and Watchmode key pages (SPEC3 §3.7, ported from SA:1564-1846): a one-time page for the phone (KeyPage)
+ * The TMDB, Watchmode and OMDb key pages (SPEC3 §3.7, ported from SA:1564-1846): a one-time page for the phone (KeyPage)
  * behind a QR code on the left pane, the key typed with the remote in a text sheet, and removing a key given on the TV.
  *
  * One key screen at a time, as the legacy view: the state is static and touched only on the main thread. KeyPage's
@@ -32,7 +32,7 @@ final class SetKeys {
 
     // The live screen's state (SA:192-199).
     private static KeyPage keyPage;
-    private static boolean keyWatchmode;   // the screen is the Watchmode key's, else TMDB's
+    private static int keyKind = KeyPage.TMDB;   // whose key the screen is (KeyPage.TMDB, WATCHMODE or OMDB)
     private static Bitmap keyQr;
     private static boolean keyChecking, noNetwork, newShown;
     private static String status;           // k.status's text, or null
@@ -52,18 +52,19 @@ final class SetKeys {
         }
     };
 
-    static SetPage page(SetHost h, boolean watchmode) {
+    static SetPage page(SetHost h, int kind) {
         Context c = h.context();
         host = h;
-        String purpose = purpose(watchmode);
-        SetPage p = new SetPage(watchmode ? "keys.watchmode" : "keys.tmdb", title(watchmode), "key");
+        String purpose = purpose(kind);
+        SetPage p = new SetPage(kind == KeyPage.OMDB ? "keys.omdb" : kind == KeyPage.WATCHMODE ? "keys.watchmode" : "keys.tmdb",
+                title(kind), "key");
         p.about = purpose;
         panel = new Panel(c, purpose);
         p.preview = panel;
 
         final SetRow st = SetRow.info("k.status", "").icon("key");
         st.refresh(() -> {
-            boolean here = keyWatchmode == watchmode;
+            boolean here = keyKind == kind;
             String text = here ? status : null;
             st.hidden = text == null || text.isEmpty();
             st.title = text == null ? "" : text;
@@ -75,7 +76,7 @@ final class SetKeys {
         p.add(st);
 
         p.header(Ui.tr("How to"));
-        String[] steps = steps(watchmode);
+        String[] steps = steps(kind);
         for (int i = 0; i < steps.length; i++) {
             SetRow r = SetRow.info("k.step" + (i + 1), steps[i]).about(steps[i] + "\n\n" + purpose);
             r.order = i + 1;
@@ -83,36 +84,41 @@ final class SetKeys {
         }
         p.gap();
 
-        final SetRow fresh = SetRow.action("k.new", Ui.tr("New code"), () -> start(h, watchmode)).icon("refresh");
+        final SetRow fresh = SetRow.action("k.new", Ui.tr("New code"), () -> start(h, kind)).icon("refresh");
         fresh.refresh(() -> fresh.hidden = keyPage != null || keyChecking);
         fresh.about(purpose);
         p.add(fresh);
 
-        p.add(SetRow.action("k.type", Ui.tr("Type it with the remote"), () -> askKey(h, watchmode))
+        p.add(SetRow.action("k.type", Ui.tr("Type it with the remote"), () -> askKey(h, kind))
                 .icon("key").about(purpose));
 
-        final SetRow remove = SetRow.destructive("k.remove", Ui.tr("Remove the key"), () -> askRemove(h, watchmode))
+        final SetRow remove = SetRow.destructive("k.remove", Ui.tr("Remove the key"), () -> askRemove(h, kind))
                 .icon("trash").about(purpose);
-        remove.refresh(() -> remove.hidden = given(watchmode).isEmpty());
+        remove.refresh(() -> remove.hidden = given(kind).isEmpty());
         p.add(remove);
 
-        p.onEnter = () -> start(h, watchmode);
+        p.onEnter = () -> start(h, kind);
         p.onLeave = () -> leave(h);
         return p;
     }
 
-    private static String title(boolean watchmode) {
-        return watchmode ? Ui.tr("Watchmode key") : Ui.tr("TMDB key");
+    private static String title(int kind) {
+        return kind == KeyPage.OMDB ? Ui.tr("OMDb key") : kind == KeyPage.WATCHMODE ? Ui.tr("Watchmode key") : Ui.tr("TMDB key");
     }
 
-    private static String purpose(boolean watchmode) {
-        return watchmode ? Ui.tr("The key makes a pick open the title's page in its app, where the app allows it.")
+    private static String purpose(int kind) {
+        return kind == KeyPage.OMDB ? Ui.tr("The key shows the IMDb score and the Rotten Tomatoes Tomatometer on a title's page.")
+                : kind == KeyPage.WATCHMODE ? Ui.tr("The key makes a pick open the title's page in its app, where the app allows it.")
                 : Ui.tr("The key brings the picks: what's trending on your streaming apps, with their photos on the screensaver.");
     }
 
     /** Today's three steps (SA:1574-1583), one per row. */
-    private static String[] steps(boolean watchmode) {
-        return watchmode ? new String[] {
+    private static String[] steps(int kind) {
+        if (kind == KeyPage.OMDB) return new String[] {
+                Ui.tr("Create a free key at omdbapi.com (choose FREE)."),
+                Ui.tr("Open the link OMDb e-mails you to activate the key."),
+                Ui.tr("Scan this code with your phone and paste the key there.")};
+        return kind == KeyPage.WATCHMODE ? new String[] {
                 Ui.tr("Create an account at api.watchmode.com."),
                 Ui.tr("Copy the API key it gives you."),
                 Ui.tr("Scan this code with your phone and paste the key there.")}
@@ -123,17 +129,17 @@ final class SetKeys {
     }
 
     /** The key given on the TV (not one built in from config.properties): only that one can be removed here. */
-    private static String given(boolean watchmode) {
-        return watchmode ? Prefs.watchmodeKey() : Prefs.tmdbKey();
+    private static String given(int kind) {
+        return kind == KeyPage.OMDB ? Prefs.omdbKey() : kind == KeyPage.WATCHMODE ? Prefs.watchmodeKey() : Prefs.tmdbKey();
     }
 
     // MARK: - The phone's page (SA:1602-1634)
 
     /** A new page and its code (a new port and token); the old one stops. */
-    private static void start(SetHost h, boolean watchmode) {
+    private static void start(SetHost h, int kind) {
         stop(h);
         host = h;
-        keyWatchmode = watchmode;
+        keyKind = kind;
         noNetwork = false;
         InetAddress lan = KeyPage.lanAddress(h.context());
         if (lan == null) {
@@ -141,7 +147,7 @@ final class SetKeys {
             setStatus(h, Ui.tr("The TV isn't on a network: connect it, or type the key."), SetRow.TONE_WARN);
         } else {
             try {
-                keyPage = new KeyPage(lan, watchmode, listener(h));
+                keyPage = new KeyPage(lan, kind, listener(h));
                 keyQr = qrBitmap(Qr.encode(keyPage.url));
                 // While the code waits (5 minutes at most), the TV's screensaver doesn't cover it.
                 h.activity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -213,7 +219,7 @@ final class SetKeys {
                 try {
                     main.post(SetWatch.guarded(h, "settings-key-checking", () -> {
                         keyChecking = true;
-                        setStatus(h, checkingText(keyWatchmode), SetRow.TONE_NONE);
+                        setStatus(h, checkingText(keyKind), SetRow.TONE_NONE);
                         rowsChanged(h, true);
                     }));
                 } catch (Throwable ignored) {
@@ -221,8 +227,8 @@ final class SetKeys {
                 }
             }
 
-            @Override public String accept(String key, boolean watchmode) {
-                return watchmode ? saveWatchmodeKey(h, key) : saveKey(h, key);
+            @Override public String accept(String key, int kind) {
+                return save(h, kind, key);
             }
 
             @Override public void closed(KeyPage page, boolean expired) {
@@ -240,8 +246,15 @@ final class SetKeys {
         };
     }
 
-    private static String checkingText(boolean watchmode) {
-        return watchmode ? Ui.tr("Checking the key with Watchmode…") : Ui.tr("Checking the key with TMDB…");
+    private static String checkingText(int kind) {
+        return kind == KeyPage.OMDB ? Ui.tr("Checking the key with OMDb…")
+                : kind == KeyPage.WATCHMODE ? Ui.tr("Checking the key with Watchmode…") : Ui.tr("Checking the key with TMDB…");
+    }
+
+    /** Off the UI thread: checks and saves a key of this kind. Null when it's saved, else why not. */
+    private static String save(SetHost h, int kind, String pasted) {
+        return kind == KeyPage.OMDB ? saveOmdbKey(h, pasted)
+                : kind == KeyPage.WATCHMODE ? saveWatchmodeKey(h, pasted) : saveKey(h, pasted);
     }
 
     /** Off the UI thread: checks the key with TMDB and saves it if it works. Null when it's saved, else why not. */
@@ -255,7 +268,7 @@ final class SetKeys {
             Safe.log("settings-key", t);
             why = Ui.tr("That didn't work.");
         }
-        keyChecked(h, why, false, Ui.tr("Saved. The picks arrive in a moment."));
+        keyChecked(h, why, KeyPage.TMDB, Ui.tr("Saved. The picks arrive in a moment."));
         return why;
     }
 
@@ -270,17 +283,35 @@ final class SetKeys {
             Safe.log("settings-key", t);
             why = Ui.tr("That didn't work.");
         }
-        keyChecked(h, why, true, Ui.tr("Saved. The picks' pages arrive in a moment."));
+        keyChecked(h, why, KeyPage.WATCHMODE, Ui.tr("Saved. The picks' pages arrive in a moment."));
+        return why;
+    }
+
+    /** As saveKey, for the OMDb key. */
+    private static String saveOmdbKey(SetHost h, String pasted) {
+        String why;
+        try {
+            String key = Recs.cleanOmdbKey(pasted);
+            why = key.isEmpty() ? Ui.tr("That doesn't look like an OMDb key.") : Recs.checkOmdbKey(key);
+            if (why == null) {
+                Prefs.setOmdbKey(key);
+                TitleRatings.keySaved();
+            }
+        } catch (Throwable t) {
+            Safe.log("settings-key", t);
+            why = Ui.tr("That didn't work.");
+        }
+        keyChecked(h, why, KeyPage.OMDB, Ui.tr("Saved. Titles show their IMDb and Rotten Tomatoes scores."));
         return why;
     }
 
     /** From any thread: back on the main thread with the check's result. */
-    private static void keyChecked(SetHost h, String why, boolean watchmode, String saved) {
+    private static void keyChecked(SetHost h, String why, int kind, String saved) {
         try {
             h.handler().post(SetWatch.guarded(h, "settings-key-checked", () -> {
                 keyChecking = false;
                 if (why == null) Recs.get(h.context()).refreshIfStale();
-                if (watchmode == keyWatchmode) {   // not if the other key's screen opened meanwhile
+                if (kind == keyKind) {   // not if another key's screen opened meanwhile
                     if (why == null) {
                         stop(h);   // typed: the phone's page has nothing left to do
                         setStatus(h, saved, SetRow.TONE_GOOD);
@@ -317,34 +348,34 @@ final class SetKeys {
 
     // MARK: - Typed with the remote, and removed (SA:1741-1790)
 
-    private static void askKey(SetHost h, boolean watchmode) {
+    private static void askKey(SetHost h, int kind) {
         if (keyChecking) return;
-        h.askText(title(watchmode), Ui.tr("Paste or type the key"), Ui.tr("Save"), true, "",
-                text -> typedKey(h, watchmode, text));
+        h.askText(title(kind), Ui.tr("Paste or type the key"), Ui.tr("Save"), true, "",
+                text -> typedKey(h, kind, text));
     }
 
-    private static void typedKey(SetHost h, boolean watchmode, String text) {
+    private static void typedKey(SetHost h, int kind, String text) {
         if (text == null || text.trim().isEmpty() || keyChecking) return;
         keyChecking = true;
-        keyWatchmode = watchmode;
-        setStatus(h, checkingText(watchmode), SetRow.TONE_NONE);
+        keyKind = kind;
+        setStatus(h, checkingText(kind), SetRow.TONE_NONE);
         rowsChanged(h, true);
-        Safe.IO.execute(Safe.wrap("settings-key", () -> {
-            if (watchmode) saveWatchmodeKey(h, text);
-            else saveKey(h, text);
-        }));
+        Safe.IO.execute(Safe.wrap("settings-key", () -> save(h, kind, text)));
     }
 
     /** Asks (Cancel focused: one stray OK keeps it), then forgets the key given on the TV. */
-    private static void askRemove(SetHost h, boolean watchmode) {
+    private static void askRemove(SetHost h, int kind) {
         List<String> body = new ArrayList<>();
-        body.add(watchmode ? Ui.tr("Picks open the app's home page again.")
+        body.add(kind == KeyPage.OMDB ? Ui.tr("Titles show only TMDB's score again.")
+                : kind == KeyPage.WATCHMODE ? Ui.tr("Picks open the app's home page again.")
                 : Ui.tr("The picks stop until a new key is added."));
-        h.confirm(watchmode ? Ui.tr("Remove the Watchmode key?") : Ui.tr("Remove the TMDB key?"), body,
+        h.confirm(kind == KeyPage.OMDB ? Ui.tr("Remove the OMDb key?")
+                        : kind == KeyPage.WATCHMODE ? Ui.tr("Remove the Watchmode key?") : Ui.tr("Remove the TMDB key?"), body,
                 Ui.tr("Remove"), true, false, () -> {
-                    if (watchmode) Prefs.setWatchmodeKey("");
+                    if (kind == KeyPage.OMDB) Prefs.setOmdbKey("");
+                    else if (kind == KeyPage.WATCHMODE) Prefs.setWatchmodeKey("");
                     else Prefs.setTmdbKey("");
-                    if (keyWatchmode == watchmode) status = null;   // the rows say it
+                    if (keyKind == kind) status = null;   // the rows say it
                     rowsChanged(h, false);
                 });
     }

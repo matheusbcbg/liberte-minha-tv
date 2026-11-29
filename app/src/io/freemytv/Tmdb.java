@@ -1103,6 +1103,11 @@ final class Tmdb {
         }
         d.director = join(directors);
 
+        JSONObject ext = o.optJSONObject("external_ids");
+        String imdb = ext != null ? str(ext, "imdb_id") : null;
+        if (imdb == null) imdb = str(o, "imdb_id");
+        d.imdbId = Ratings.imdbTitleId(imdb) ? imdb : null;
+
         if (movie) releaseDates(o.optJSONObject("release_dates"), d);
         else d.cert = contentRating(o.optJSONObject("content_ratings"));
 

@@ -277,6 +277,26 @@ final class Recs {
         return cachedWatchmodeKey;
     }
 
+    private static volatile String cachedOmdbKey = "";
+    private static volatile int omdbKeyVersion = -1;
+
+    /** The OMDb key given on the TV, else the one built in from config.properties. Asked while drawing, as key(). */
+    static String omdbKey() {
+        int version = Prefs.version;
+        if (version != omdbKeyVersion) {
+            String given = Prefs.omdbKey();
+            cachedOmdbKey = given.isEmpty() ? Config.OMDB_KEY.trim() : given;
+            omdbKeyVersion = version;
+        }
+        return cachedOmdbKey;
+    }
+
+    /** An OMDb key as pasted (spaces taken out), or "" when it can't be one: OMDb's are short, 8 letters and digits. */
+    static String cleanOmdbKey(String pasted) {
+        String key = pasted == null ? "" : pasted.replaceAll("\\s+", "");
+        return key.matches("[A-Za-z0-9]{6,64}") ? key : "";
+    }
+
     /**
      * A key as pasted (spaces, line breaks taken out), or "" when it can't be one: an API key (32 hex digits) or an API
      * Read Access Token (a JWT, "eyJ…").
@@ -310,6 +330,42 @@ final class Recs {
             String message = String.valueOf(e.getMessage());
             if ("Watchmode returned HTTP 401".equals(message)) return Ui.tr("Watchmode refused this key.");
             return Ui.trf("Couldn't reach Watchmode: {error}", "error", message.startsWith("Watchmode returned") ? message : e.getClass().getSimpleName());
+        }
+    }
+
+    private static final String OMDB_REFUSED = "OMDb refused the key";
+
+    /**
+     * Asks OMDb whether a key works, before it's saved: null if it does, else why not. The key is in the URL: only our
+     * own message or the error's name, and no redirect is followed (the key would go along).
+     */
+    static String checkOmdbKey(String key) {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL("https://www.omdbapi.com/?i=tt0111161&apikey="
+                    + URLEncoder.encode(key, "UTF-8")).openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(10000);
+            try {
+                int code = c.getResponseCode();
+                if (code == 401) {
+                    // OMDb answers 401 both to a wrong key and to the day's limit: only the first is the key's fault.
+                    java.io.InputStream err = c.getErrorStream();
+                    String body = err == null ? "" : read(err);
+                    if (body.contains("Invalid API key")) throw new IOException(OMDB_REFUSED);
+                }
+                if (code != 200) throw new IOException("OMDb returned HTTP " + code);
+                JSONObject answer = new JSONObject(read(c.getInputStream()));
+                if ("True".equalsIgnoreCase(answer.optString("Response"))) return null;
+                if ("Invalid API key!".equalsIgnoreCase(answer.optString("Error").trim())) throw new IOException(OMDB_REFUSED);
+                throw new IOException("OMDb returned no title");
+            } finally {
+                c.disconnect();
+            }
+        } catch (IOException | org.json.JSONException | RuntimeException e) {
+            String message = String.valueOf(e.getMessage());
+            if (OMDB_REFUSED.equals(message)) return Ui.tr("OMDb refused this key.");
+            return Ui.trf("Couldn't reach OMDb: {error}", "error", message.startsWith("OMDb returned") ? message : e.getClass().getSimpleName());
         }
     }
 

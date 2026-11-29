@@ -24,8 +24,9 @@ final class SetPicksPages {
             case "services": return services(h);
             case "watchApps": return watchApps(h);
             case "accounts": return accounts(h);
-            case "keys.tmdb": return SetKeys.page(h, false);
-            case "keys.watchmode": return SetKeys.page(h, true);
+            case "keys.tmdb": return SetKeys.page(h, KeyPage.TMDB);
+            case "keys.watchmode": return SetKeys.page(h, KeyPage.WATCHMODE);
+            case "keys.omdb": return SetKeys.page(h, KeyPage.OMDB);
             case "saver": return saver(h);
             case "photos": return photos(h);
             default: return null;
@@ -250,6 +251,11 @@ final class SetPicksPages {
                 .about(Ui.tr("The key makes a pick open the title's page in its app, where the app allows it."));
         watchmode.refresh(() -> watchmode.value = Recs.watchmodeKey().isEmpty() ? Ui.tr("Optional") : keyValue(Recs.watchmodeKey()));
         p.add(watchmode);
+
+        final SetRow omdb = SetRow.nav("picks.omdb", Ui.tr("OMDb key"), () -> h.push("keys.omdb"))
+                .about(Ui.tr("The key shows the IMDb score and the Rotten Tomatoes Tomatometer on a title's page."));
+        omdb.refresh(() -> omdb.value = Recs.omdbKey().isEmpty() ? Ui.tr("Optional") : keyValue(Recs.omdbKey()));
+        p.add(omdb);
 
         String traktAbout = Ui.tr("With your Trakt account, the picks follow what you watch and want to watch.");
         final SetRow trakt = SetRow.action("picks.trakt", "Trakt", () -> traktOk(h)).icon("person");

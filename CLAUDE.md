@@ -60,6 +60,7 @@ before you do it, and let them do the taps on the TV.
    Without a key everything works except the picks and their photos on the screensaver (photos they send themselves
    still show).
    The same goes for the optional `watchmode_key` (free, watchmode.com; makes picks open the title's page): theirs, secret, only in `config.properties`, or sent to the TV in Home Settings > Watchmode key.
+   And for the optional `omdb_key` (free, omdbapi.com; a title's page shows IMDb's score and Rotten Tomatoes' Tomatometer): theirs, secret, only in `config.properties`, or sent to the TV in Home Settings > OMDb key.
    And for `plex_url` and `plex_token` (Google TV only; their Plex server's newest titles join the picks): the token opens
    their Plex account, so suggest a Plex Home managed user's (the README says how), and it goes only in `config.properties`.
    The optional Immich key (with `immich_server`, their own Immich server: My Photos come from it) is even more theirs:
@@ -317,7 +318,8 @@ entries; its system pieces are in `PROTECTED`. USB debugging opens ADB on 5555 t
   wins over `CONFIG.tmdbKey`, and `Data.keyChanged()` fetches the picks again.
 - Continue Watching gets `READ_TV_LISTINGS` with `pm grant` through the TV's own ADB only when picked in Home Settings;
   *Original* revokes it with `pm revoke`. Watch Next pictures load only from the TV (`content://`, `android.resource://`),
-  never from the network. The app talks only to TMDB, Open-Meteo, Binance, Watchmode (with a `watchmode_key`), your Plex
+  never from the network. The app talks only to TMDB, Open-Meteo, Binance, Watchmode (with a `watchmode_key`), OMDb (with an `omdb_key`: a title's IMDb score and Tomatometer, by IMDb id, from
+  `TitleRatings`; the owner allowed it, 2026-11), your Plex
   server (with a `plex_url`), your Immich server (with `immich_server` and its key), Trakt (with a `trakt_client_id`,
   once the person signs in on the TV) and GitHub's releases (Updates), and Claro tv+'s public catalogue search
   (`ClaroCatalog`, clarotvmais.com.br: only a title's name, to tell Claro's included titles from its rentals and from

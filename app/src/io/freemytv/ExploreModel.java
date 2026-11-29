@@ -63,6 +63,7 @@ final class ExploreModel {
     static final class Details {
         Title t;
         String tagline, status, cert, logo, backdrop, originalLanguage, countries, releaseBr, director, creators, network;
+        String imdbId;                   // tt…, from TMDB's external_ids (OMDb's ratings and IMDb's page), or null
         int runtime, seasons, episodes, lastYear;
         String[] genreNames;
         Credit[] cast;

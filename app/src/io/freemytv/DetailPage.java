@@ -25,7 +25,7 @@ import java.util.Locale;
  * episodes, cast, recommended, similar and the facts. One TMDB call (cached a day) feeds it all.
  */
 final class DetailPage extends ExplorePage implements BrowseStack.Host {
-    private static final int B_WATCH = 0, B_LOGO = 1, B_TRAILER = 2, B_SEASONS = 3, B_WHERE = 4, B_LIST = 5;
+    private static final int B_WATCH = 0, B_LOGO = 1, B_TRAILER = 2, B_SEASONS = 3, B_WHERE = 4, B_LIST = 5, B_IMDB = 6, B_RT = 7;
     private static final long LINKS_MS = 800;
 
     final int kind, id;
@@ -43,7 +43,7 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
     private int episodesSeason = -1;
     private Tmdb.Ticket ticket, seasonTicket;
     private int zone = Z_BUTTONS, button;
-    private boolean built, linksAsked, failed, quiet;
+    private boolean built, linksAsked, ratingsAsked, failed, quiet;
     private final ArrayList<Btn> buttons = new ArrayList<>();
     private final RectF rect = new RectF();
     private final Runnable links = ExploreView.guard(host, "links", this::lookupLinks);
@@ -54,6 +54,9 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
         String label, logo;
         float w;
         ExploreModel.Offer offer;
+        String score, site, url;   // B_IMDB, B_RT: the score drawn ("7,8", "94%", or null), the site's name and page
+        float scoreW;
+        boolean fresh, named;      // B_RT: Tomatometer 60%+; the site's name drawn after the score
     }
 
     DetailPage(ExploreView v, int kind, int id, boolean fromHome) {
@@ -114,6 +117,7 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
         makeRows();
         settleFocus();
         applyBackground();
+        lookupRatings();
         if (host.isCurrent(this) && !linksAsked && ExploreView.bestOffer(d) != null) {
             host.handler().removeCallbacks(links);
             host.handler().postDelayed(links, LINKS_MS);
@@ -158,6 +162,45 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
         } catch (RuntimeException e) {
             Safe.log("links", e);
         }
+    }
+
+    /** OMDb, once per page with an IMDb id and a key (the IMDb and Rotten Tomatoes buttons get their scores). */
+    private void lookupRatings() {
+        ExploreModel.Details d = details;
+        if (ratingsAsked || d == null || d.imdbId == null) return;
+        try {
+            if (!TitleRatings.on()) return;
+            TitleRatings r = TitleRatings.get(context());
+            if (r.cached(d.imdbId) != null) return;
+            ratingsAsked = true;
+            final int gen = generation;
+            ExploreModel.Title t = d.t;
+            r.lookup(d.imdbId, t == null ? null : t.title, t == null ? null : t.original, () -> {
+                if (stale(gen) || details == null || r.cached(details.imdbId) == null) return;
+                Btn was = button >= 0 && button < buttons.size() ? buttons.get(button) : null;
+                makeButtons();
+                if (was != null) refocus(was);
+                header.prepare();
+                settleFocus();
+                host.wake();
+            });
+        } catch (RuntimeException e) {
+            Safe.log("ratings", e);
+        }
+    }
+
+    /** After the row was made again: the focus back on the same button (logos may have come or gone), else the nearest. */
+    private void refocus(Btn was) {
+        int at = -1;
+        for (int i = 0; i < buttons.size() && at < 0; i++) {
+            Btn b = buttons.get(i);
+            if (b.type != was.type) continue;
+            if (b.type != B_LOGO) at = i;
+            else if (b.offer != null && was.offer != null && b.offer.service == was.offer.service) at = i;
+        }
+        if (at < 0) at = Math.min(button, buttons.size() - 1);
+        if (at >= 0 && zone == Z_BUTTONS) header.setFocus(at);
+        button = at;
     }
 
     private void makeButtons() {
@@ -217,8 +260,76 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
             b.w = p.measureText(b.label) + 64 * k;
             buttons.add(b);
         }
+        ratingButtons(d);
         button = Math.max(0, Math.min(button, buttons.size() - 1));
         if (buttons.isEmpty() && zone == Z_BUTTONS) button = -1;
+    }
+
+    /**
+     * The IMDb and Rotten Tomatoes buttons, last: their scores when OMDb gave them, else just the sites. When the row
+     * would run off the screen, Rotten Tomatoes' name goes first, then the extra service logos.
+     */
+    private void ratingButtons(ExploreModel.Details d) {
+        String imdbUrl = Ratings.imdbUrl(d.imdbId);
+        if (imdbUrl == null) return;
+        Ratings r = null;
+        try {
+            TitleRatings tr = TitleRatings.on() ? TitleRatings.get(context()) : null;
+            r = tr == null ? null : tr.cached(d.imdbId);
+        } catch (RuntimeException e) {
+            Safe.log("ratings", e);
+        }
+        Paint p = header.button;
+        Btn imdb = new Btn();
+        imdb.type = B_IMDB;
+        imdb.site = "IMDb";
+        imdb.url = imdbUrl;
+        imdb.score = r != null && r.imdb > 0 ? Ratings.imdbText(r.imdb, Ui.locale()) : null;
+        imdb.label = imdb.score != null ? Ui.trf("IMDb score: {score} out of 10. Opens IMDb.", "score", imdb.score) : Ui.tr("Open on IMDb");
+        imdb.scoreW = imdb.score != null ? Math.max(p.measureText(imdb.score), header.buttonFocused.measureText(imdb.score)) : 0;
+        imdb.w = 32 * k + IMDB_BADGE_W * k + (imdb.score != null ? 12 * k + imdb.scoreW : 0) + 32 * k;
+        buttons.add(imdb);
+        ExploreModel.Title t = d.t;
+        String rtUrl = r != null && r.rtUrl != null ? r.rtUrl : Ratings.rtUrl(null, t == null ? null : t.title, t == null ? null : t.original);
+        if (rtUrl == null) return;
+        Btn rt = new Btn();
+        rt.type = B_RT;
+        rt.site = "Rotten Tomatoes";
+        rt.url = rtUrl;
+        rt.score = r != null && r.tomatometer >= 0 ? r.tomatometer + "%" : null;
+        rt.fresh = r == null || r.tomatometer < 0 || Ratings.fresh(r.tomatometer);
+        rt.named = true;
+        rt.label = rt.score != null ? Ui.trf("Rotten Tomatoes critics: {score}. Opens Rotten Tomatoes.", "score", rt.score) : Ui.tr("Open on Rotten Tomatoes");
+        rt.w = rtWidth(rt, p);
+        buttons.add(rt);
+        float room = 1824 * k - header.buttonsLeft();
+        if (rowWidth() > room && rt.score != null) {
+            rt.named = false;
+            rt.w = rtWidth(rt, p);
+        }
+        for (int i = buttons.size() - 1; i >= 0 && rowWidth() > room; i--) {
+            if (buttons.get(i).type == B_LOGO) buttons.remove(i);
+        }
+        if (rowWidth() > room) {   // still too long, with no score to keep it apart: the tomato alone
+            rt.named = false;
+            rt.w = rtWidth(rt, p);
+        }
+    }
+
+    private static final float IMDB_BADGE_W = 76, RT_ICON = 30;
+
+    private float rtWidth(Btn b, Paint p) {
+        float w = 32 * k + RT_ICON * k;
+        b.scoreW = b.score != null ? Math.max(p.measureText(b.score), header.buttonFocused.measureText(b.score)) : 0;
+        if (b.score != null) w += 12 * k + b.scoreW;
+        if (b.named) w += 12 * k + header.siteName.measureText(b.site);
+        return w + 32 * k;
+    }
+
+    private float rowWidth() {
+        float w = 0;
+        for (int i = 0; i < buttons.size(); i++) w += buttons.get(i).w + (i > 0 ? 20 * k : 0);
+        return w;
     }
 
     private static boolean hasStreamable(ExploreModel.Details d) {
@@ -497,6 +608,10 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
                 host.listChanged();
                 return;
             }
+            case B_IMDB:
+            case B_RT:
+                host.openSite(b.url, b.site, host, rect);
+                return;
             case B_WHERE:
                 if (providersRow != null) {
                     host.click().open();
@@ -871,7 +986,7 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
     /** Everything above the rows: logo or title, meta, tagline, synopsis, credit line and the buttons. HW layer. */
     private final class Header extends View {
         private final TextPaint titlePaint, overPaint, taglinePaint;
-        final Paint button, buttonFocused, credit, chip, noneText, noneSub;
+        final Paint button, buttonFocused, credit, chip, noneText, noneSub, siteName, imdbBadge;
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), rim = new Paint(Paint.ANTI_ALIAS_FLAG), logoPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final HeroView.Meta.Painter metaPainter;
         private final Path play;
@@ -882,7 +997,7 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
         private float chipX, chipY, chipW, noneW;
         private int focus = -1, gen = -1;
         private final RectF box = new RectF();
-        private final float buttonHalf, chipHalf;
+        private final float buttonHalf, chipHalf, imdbHalf, siteHalf;
 
         Header(Context c) {
             super(c);
@@ -893,6 +1008,11 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
             buttonFocused = Ui.text(Ui.semibold, 26 * k, CardPainter.FOCUS_TEXT);
             credit = Ui.text(Ui.medium, 24 * k, CardPainter.DIM);
             chip = Ui.text(Ui.semibold, 18 * k, CardPainter.INK);
+            siteName = Ui.text(Ui.medium, 22 * k, CardPainter.DIM);
+            imdbBadge = Ui.text(Ui.semibold, 24 * k, 0xFF000000);
+            imdbBadge.setTextAlign(Paint.Align.CENTER);
+            imdbHalf = Ui.halfCap(imdbBadge);
+            siteHalf = Ui.halfCap(siteName);
             noneText = Ui.text(Ui.medium, 26 * k, CardPainter.DIM);
             noneSub = Ui.text(Ui.regular, 22 * k, CardPainter.FAINT);
             metaPainter = new HeroView.Meta.Painter(k, Ui.numbers(Ui.medium, 26 * k, CardPainter.META));
@@ -908,7 +1028,7 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
 
         boolean cut() { return cut; }
         String overviewText() { return overview; }
-        String metaText() { return meta == null ? "" : meta.lead + (meta.rating != null ? meta.rating : ""); }
+        String metaText() { return meta == null ? "" : meta.lead + (meta.rating != null ? HeroView.Meta.SOURCE + " " + meta.rating : ""); }
 
         void step() {
             if (gen != Ui.generation) {
@@ -985,6 +1105,11 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
 
         private float buttonsX() {
             return none.isEmpty() ? 96 * k : 96 * k + noneW + 32 * k;
+        }
+
+        /** Where the row starts, before prepare() has measured the "not available" line (that line needs no buttons). */
+        float buttonsLeft() {
+            return buttonsX();
         }
 
         boolean buttonBounds(int i, RectF out) {
@@ -1074,6 +1199,34 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
                         box.inset(-6 * k, -6 * k);
                     }
                     if (f) c.drawRoundRect(box, 18 * k, 18 * k, rim);
+                } else if (b.type == B_IMDB || b.type == B_RT) {
+                    fill.setColor(f ? CardPainter.FOCUS : CardPainter.PILL);
+                    c.drawRoundRect(box, box.height() / 2, box.height() / 2, fill);
+                    float tx = bx + 32 * k, cy = top + h / 2;
+                    if (b.type == B_IMDB) {
+                        // IMDb's own mark: black letters on its yellow.
+                        float bw = IMDB_BADGE_W * k, bh = 38 * k;
+                        fill.setColor(0xFFF5C518);
+                        c.drawRoundRect(tx, cy - bh / 2, tx + bw, cy + bh / 2, 6 * k, 6 * k, fill);
+                        c.drawText("IMDb", tx + bw / 2, cy + imdbHalf, imdbBadge);
+                        tx += bw + 12 * k;
+                    } else {
+                        // A tomato: red when Fresh (60%+), green when Rotten, as Rotten Tomatoes shows it.
+                        float rr = RT_ICON * k / 2;
+                        fill.setColor(b.fresh ? 0xFFFA320A : 0xFF0AC855);
+                        c.drawCircle(tx + rr, cy + 2 * k, rr, fill);
+                        fill.setColor(b.fresh ? 0xFF00912D : 0xFF1F7A3A);
+                        c.drawOval(tx + rr - 9 * k, cy - rr - 3 * k, tx + rr + 9 * k, cy - rr + 5 * k, fill);
+                        tx += RT_ICON * k + 12 * k;
+                    }
+                    if (b.score != null) {
+                        c.drawText(b.score, tx, cy + buttonHalf, f ? buttonFocused : button);
+                        tx += b.scoreW + 12 * k;
+                    }
+                    if (b.type == B_RT && b.named) {
+                        siteName.setColor(f ? 0xB31D1D1F : CardPainter.DIM);
+                        c.drawText(b.site, tx, cy + siteHalf, siteName);
+                    }
                 } else {
                     fill.setColor(f ? CardPainter.FOCUS : CardPainter.PILL);
                     c.drawRoundRect(box, box.height() / 2, box.height() / 2, fill);

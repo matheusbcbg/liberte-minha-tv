@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.os.Bundle;
@@ -951,6 +952,42 @@ final class ExploreView extends ViewGroup implements Choreographer.FrameCallback
         if (!opened) toast(Ui.trf("Couldn't open {app}.", "app", "YouTube"));
     }
 
+    /**
+     * Opens a site's page (IMDb, Rotten Tomatoes) in a browser on the TV; with none (most TVs, where only Android TV's
+     * stub answers), a sheet with a QR code to open it on the phone. No network call of ours.
+     */
+    void openSite(String url, String site, View from, RectF r) {
+        if (url == null || !url.startsWith("https://")) return;
+        click().open();
+        android.content.pm.PackageManager pm = activity.getPackageManager();
+        Intent view = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            for (android.content.pm.ResolveInfo ri : pm.queryIntentActivities(view, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)) {
+                if (ri.activityInfo == null || !Ratings.realBrowser(ri.activityInfo.packageName) || !ri.activityInfo.exported) continue;
+                Intent it = new Intent(view).setClassName(ri.activityInfo.packageName, ri.activityInfo.name);
+                RectF rr = r != null ? r : tmp;
+                if (r == null) tmp.set(getWidth() / 2f, getHeight() / 2f, getWidth() / 2f + 1, getHeight() / 2f + 1);
+                activity.startActivity(it, android.app.ActivityOptions.makeScaleUpAnimation(from != null ? from : this,
+                        Math.round(rr.left), Math.round(rr.top), Math.max(1, Math.round(rr.width())), Math.max(1, Math.round(rr.height()))).toBundle());
+                return;
+            }
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Safe.log("site", e);
+        }
+        boolean[][] qr = null;
+        try {
+            qr = Qr.encode(url);
+        } catch (IllegalArgumentException e) {
+            Safe.log("site qr", e);   // over 213 bytes: the address alone
+        }
+        String why = qr != null ? Ui.trf("This TV has no browser. Point your phone's camera at the code to open {site}.", "site", site)
+                : Ui.tr("This TV has no browser. Open this address on your phone:");
+        overlay.openSheet(site, why + "\n\n" + url, qr);
+        spoken.focusMoved();
+        wake();
+    }
+
     /** OK on a Continue Watching card: resume it in its app. */
     void resumeWatching(WatchNext.Item it, RectF r) {
         click().open();
@@ -1129,7 +1166,8 @@ final class ExploreView extends ViewGroup implements Choreographer.FrameCallback
         private long toastAt = -1;
         private boolean open;
         private final RectF box = new RectF();
-        private static final float SW = 1100, SH = 640, TOAST_IN = 0.2f, TOAST_HOLD = 2.6f;
+        private static final float SW = 1100, SH = 640, TOAST_IN = 0.2f, TOAST_HOLD = 2.6f, QR = 380, QR_PAD = 24;
+        private Path qrPath;   // the sheet's QR code at (0, 0), QR × QR, or null
 
         Overlay(Context c, float k) {
             super(c);
@@ -1158,9 +1196,27 @@ final class ExploreView extends ViewGroup implements Choreographer.FrameCallback
         }
 
         void openSheet(String title, String text) {
+            openSheet(title, text, null);
+        }
+
+        /** qr: a QR code's modules to show on the sheet's right (the text narrows beside it), or null. */
+        void openSheet(String title, String text, boolean[][] qr) {
             sheetTitleText = title == null ? "" : title;
             sheetBody = text == null ? "" : text;
-            sheetLayout = StaticLayout.Builder.obtain(sheetBody, 0, sheetBody.length(), sheetText, Math.round((SW - 112) * k))
+            qrPath = null;
+            if (qr != null && qr.length > 0) {
+                int n = qr.length;
+                float cell = (QR - 2 * QR_PAD) * k / n, x0 = QR_PAD * k, y0 = QR_PAD * k;
+                Path p = new Path();
+                for (int y = 0; y < n; y++) {
+                    for (int x = 0; x < n; x++) {
+                        if (qr[y][x]) p.addRect(x0 + x * cell, y0 + y * cell, x0 + (x + 1) * cell + 0.5f, y0 + (y + 1) * cell + 0.5f, Path.Direction.CW);
+                    }
+                }
+                qrPath = p;
+            }
+            float textW = qrPath == null ? SW - 112 : SW - 112 - QR - 40;
+            sheetLayout = StaticLayout.Builder.obtain(sheetBody, 0, sheetBody.length(), sheetText, Math.round(textW * k))
                     .setLineSpacing(12 * k, 1).setAlignment(Layout.Alignment.ALIGN_NORMAL).build();
             sheetScroll = 0;
             open = true;
@@ -1251,6 +1307,16 @@ final class ExploreView extends ViewGroup implements Choreographer.FrameCallback
                 c.scale(s, s, box.centerX(), box.centerY());
                 fill.setColor(Ui.alpha(CardPainter.SHEET, sv));
                 c.drawRoundRect(box, 28 * k, 28 * k, fill);
+                if (qrPath != null) {
+                    float qx = box.right - 56 * k - QR * k, qy = box.top + 120 * k;
+                    fill.setColor(Ui.alpha(0xFFFFFFFF, sv));
+                    c.drawRoundRect(qx, qy, qx + QR * k, qy + QR * k, 18 * k, 18 * k, fill);
+                    fill.setColor(Ui.alpha(0xFF000000, sv));
+                    c.save();
+                    c.translate(qx, qy);
+                    c.drawPath(qrPath, fill);
+                    c.restore();
+                }
                 int ta = Math.round(255 * sv);
                 sheetTitle.setAlpha(ta);
                 if (!sheetTitleText.isEmpty()) c.drawText(sheetTitleText, box.left + 56 * k, box.top + 88 * k, sheetTitle);

@@ -350,12 +350,14 @@ final class HeroView extends View {
     }
 
     /**
-     * A meta line: "Filme · 2024 · 2 h 46 min · Drama", then the star and the rating, then the ClassInd badge.
+     * A meta line: "Filme · 2024 · 2 h 46 min · Drama", then "TMDB", the star and TMDB's rating (named, so it isn't
+     * read as IMDb's), then the ClassInd badge.
      * Built when the data arrives; drawn without allocating.
      */
     static final class Meta {
         String lead = "", rating, cert;
         float leadW, ratingW, certW;
+        static final String SOURCE = "TMDB";
         int certColor, certText;
         boolean certRim;
 
@@ -364,7 +366,8 @@ final class HeroView extends View {
             final float k;
             final Paint text, badge = new Paint(Paint.ANTI_ALIAS_FLAG), badgeText, rim = new Paint(Paint.ANTI_ALIAS_FLAG);
             final Path star;
-            final float star0, textHalf, badgeHalf;
+            final float star0, textHalf, badgeHalf, sourceW;
+            final Paint source;
             private final java.util.IdentityHashMap<Paint, Float> caps = new java.util.IdentityHashMap<>();
 
             Painter(float k, Paint text) {
@@ -379,6 +382,8 @@ final class HeroView extends View {
                 rim.setColor(0xFFFFFFFF);
                 textHalf = Ui.halfCap(text);
                 badgeHalf = Ui.halfCap(badgeText);
+                source = Ui.text(Ui.semibold, 18 * k, 0xB3FFFFFF);
+                sourceW = source.measureText(SOURCE);
             }
 
             /** Ui.halfCap measures under a lock: once per paint (sizes never change after construction). */
@@ -435,7 +440,7 @@ final class HeroView extends View {
                 m.certW = 34 * p.k;
             }
             if (m.rating != null || m.cert != null) b.append(" · ");
-            float tail = (m.rating != null ? p.star0 + 8 * p.k + p.text.measureText(m.rating) + 20 * p.k : 0) + m.certW;
+            float tail = (m.rating != null ? p.sourceW + 8 * p.k + p.star0 + 8 * p.k + p.text.measureText(m.rating) + 20 * p.k : 0) + m.certW;
             m.lead = TextUtils.ellipsize(b.toString(), new TextPaint(p.text), Math.max(1, maxW - tail), TextUtils.TruncateAt.END).toString();
             m.leadW = p.text.measureText(m.lead);
             if (m.rating != null) m.ratingW = p.text.measureText(m.rating);
@@ -452,6 +457,8 @@ final class HeroView extends View {
             c.drawText(lead, x, baseline, t);
             x += leadW;
             if (rating != null) {
+                c.drawText(SOURCE, x, baseline, p.source);
+                x += p.sourceW + 8 * p.k;
                 int was = p.badge.getColor();
                 p.badge.setColor(t.getColor());
                 c.save();
