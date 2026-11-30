@@ -52,7 +52,8 @@ final class StartView extends ViewGroup implements Choreographer.FrameCallback, 
 
     // Menu actions.
     private static final int A_EDIT = 1, A_TOP = 2, A_OFF_TOP = 3, A_MOVE_TO = 4, A_NEW_FOLDER = 5, A_TO_FOLDER = 6,
-            A_OUT = 7, A_INFO = 8, A_HIDE = 9, A_RENAME = 10, A_UNGROUP = 11;
+            A_OUT = 7, A_INFO = 8, A_HIDE = 9, A_RENAME = 10, A_UNGROUP = 11,
+            A_HDMI_CONFIG = 12, A_HDMI_PRESET = 13, A_HDMI_RENAME = 14, A_HDMI_RESET = 15;
 
     private final HomeActivity activity;
     private final float k;
@@ -748,7 +749,15 @@ final class StartView extends ViewGroup implements Choreographer.FrameCallback, 
         if (key.startsWith(HomeLayout.FOLDER)) {
             return Ui.plural("plural|one:{n} app|other:{n} apps", t.folderApps == null ? 0 : t.folderApps.length);
         }
-        if (t.input || key.startsWith(HomeLayout.INPUT)) return t.connected ? Ui.tr("Connected") : null;
+        if (t.input || key.startsWith(HomeLayout.INPUT)) {
+            if (t.item != null && t.item.number != null && !t.item.number.isEmpty()) {
+                String port = "HDMI " + t.item.number;
+                if (t.label != null && !t.label.equals(port)) {
+                    return t.connected ? Ui.trf("{port} · Connected", "port", port) : port;
+                }
+            }
+            return t.connected ? Ui.tr("Connected") : null;
+        }
         return null;
     }
 
@@ -1451,6 +1460,21 @@ final class StartView extends ViewGroup implements Choreographer.FrameCallback, 
             addRow(rows, acts, owners, red, targets, dock ? Ui.tr("Remove from the top row") : Ui.tr("Move to the top row"),
                     dock ? A_OFF_TOP : A_TOP, -1, false, null);
         }
+        if (isInput && !isLive) {
+            String pk = hdmiPrimaryKey(t), fk = hdmiFallbackKey(t);
+            String savedPreset = Prefs.hdmiPreset(pk, fk);
+            String savedName = Prefs.hdmiName(pk, fk);
+            int configOwner = rows.size();
+            addRow(rows, acts, owners, red, targets, Ui.tr("Configure device"), A_HDMI_CONFIG, -1, false, null);
+            for (HdmiPresets.Preset p : HdmiPresets.all()) {
+                String pLabel = HomeApps.presetLabel(p);
+                boolean active = p.id.equals(savedPreset);
+                addRow(rows, acts, owners, red, targets, active ? "✓ " + pLabel : pLabel, A_HDMI_PRESET, configOwner, false, p.id);
+            }
+            addRow(rows, acts, owners, red, targets, Ui.tr("Custom name"), A_HDMI_RENAME, configOwner, false, null);
+            addRow(rows, acts, owners, red, targets, Ui.tr("Reset to TV default"), A_HDMI_RESET, configOwner,
+                    savedPreset != null || savedName != null, null);
+        }
         if (isApp || isInput || isLive) {
             moveTo = rows.size();
             addRow(rows, acts, owners, red, targets, Ui.tr("Move to"), A_MOVE_TO, -1, false, null);
@@ -1566,6 +1590,15 @@ final class StartView extends ViewGroup implements Choreographer.FrameCallback, 
                 break;
             case A_UNGROUP:
                 ungroup(t);
+                break;
+            case A_HDMI_PRESET:
+                setHdmiPreset(t, target);
+                break;
+            case A_HDMI_RENAME:
+                renameHdmi(t);
+                break;
+            case A_HDMI_RESET:
+                resetHdmi(t);
                 break;
             default:
                 break;
@@ -1715,6 +1748,73 @@ final class StartView extends ViewGroup implements Choreographer.FrameCallback, 
         }
         click.open();
         saveAndReload();
+    }
+
+    private static String hdmiPrimaryKey(StartModel.Tile t) {
+        String idKey = t.item != null ? HomeLayout.inputKey(t.item.inputId) : null;
+        return idKey != null ? idKey : t.key;
+    }
+
+    private static String hdmiFallbackKey(StartModel.Tile t) {
+        return t.item != null ? HomeLayout.inputKey(t.item.key) : null;
+    }
+
+    private void setHdmiPreset(StartModel.Tile t, String presetId) {
+        String pk = hdmiPrimaryKey(t), fk = hdmiFallbackKey(t);
+        Prefs.setHdmiPreset(pk, presetId);
+        if (fk != null && !fk.equals(pk)) Prefs.setHdmiPreset(fk, null);
+        pendingFocusKey = t.key;
+        HdmiPresets.Preset p = HdmiPresets.byId(presetId);
+        if (p != null) toast(Ui.trf("Input set to {device}", "device", HomeApps.presetLabel(p)));
+        click.open();
+        model.load(true);
+    }
+
+    private void renameHdmi(StartModel.Tile t) {
+        final String pk = hdmiPrimaryKey(t), fk = hdmiFallbackKey(t), tileKey = t.key;
+        try {
+            final EditText edit = new EditText(activity);
+            edit.setSingleLine(true);
+            edit.setFilters(new InputFilter[] {new InputFilter.LengthFilter(HomeLayout.MAX_NAME)});
+            edit.setHint(Ui.tr("Device name"));
+            edit.setText(t.label == null ? "" : t.label);
+            edit.setSelectAllOnFocus(true);
+            edit.selectAll();
+            new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle(Ui.tr("Custom name"))
+                    .setView(edit)
+                    .setPositiveButton(android.R.string.ok, (d, w) -> {
+                        if (destroyed || broken) return;
+                        try {
+                            String name = edit.getText() == null ? "" : edit.getText().toString().trim();
+                            if (name.isEmpty()) return;
+                            if (name.length() > HomeLayout.MAX_NAME) name = name.substring(0, HomeLayout.MAX_NAME).trim();
+                            if (name.isEmpty()) return;
+                            Prefs.setHdmiName(pk, name);
+                            if (fk != null && !fk.equals(pk)) Prefs.setHdmiName(fk, null);
+                            pendingFocusKey = tileKey;
+                            toast(Ui.trf("Input renamed to {device}", "device", name));
+                            click.open();
+                            model.load(true);
+                        } catch (RuntimeException e) {
+                            fault("hdmi rename", e);
+                        }
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+        } catch (RuntimeException e) {
+            Safe.log("hdmi rename", e);
+            toast(Ui.tr("Couldn't rename the input."));
+        }
+    }
+
+    private void resetHdmi(StartModel.Tile t) {
+        String pk = hdmiPrimaryKey(t), fk = hdmiFallbackKey(t);
+        Prefs.resetHdmiConfig(pk, fk);
+        pendingFocusKey = t.key;
+        toast(Ui.tr("Input reset to TV default"));
+        click.open();
+        model.load(true);
     }
 
     // MARK: - Edit mode (§3.8)

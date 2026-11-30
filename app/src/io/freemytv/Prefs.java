@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -509,6 +510,76 @@ final class Prefs {
         StringBuilder sb = new StringBuilder();
         if (packages != null) for (String p : packages) if (p != null && !p.isEmpty()) sb.append(sb.length() == 0 ? "" : ",").append(p);
         putQuietly("shelf", sb.length() == 0 ? null : sb.toString());
+    }
+
+    // MARK: - HDMI inputs
+
+    private static final Object HDMI_LOCK = new Object();
+
+    static String hdmiPreset(String inputKey, String fallbackKey) {
+        String raw = hdmiLookup("hdmiPresets", inputKey, fallbackKey);
+        return HdmiPresets.byId(raw) != null ? raw : null;
+    }
+
+    static void setHdmiPreset(String inputKey, String presetId) {
+        String value = presetId == null || HdmiPresets.byId(presetId) == null ? null : presetId;
+        hdmiUpdate("hdmiPresets", inputKey, value);
+    }
+
+    static String hdmiName(String inputKey, String fallbackKey) {
+        String raw = hdmiLookup("hdmiNames", inputKey, fallbackKey);
+        if (raw == null) return null;
+        String t = raw.trim();
+        return t.isEmpty() ? null : t;
+    }
+
+    static void setHdmiName(String inputKey, String name) {
+        String clean = name == null ? "" : name.replace('\n', ' ').replace('\r', ' ').trim();
+        if (clean.length() > HomeLayout.MAX_NAME) clean = clean.substring(0, HomeLayout.MAX_NAME).trim();
+        hdmiUpdate("hdmiNames", inputKey, clean.isEmpty() ? null : clean);
+    }
+
+    static void resetHdmiConfig(String inputKey, String fallbackKey) {
+        synchronized (HDMI_LOCK) {
+            if (app == null) return;
+            for (String prefKey : new String[] {"hdmiPresets", "hdmiNames"}) {
+                Map<String, String> map = HdmiPresets.decodeMap(sp().getString(prefKey, null));
+                boolean changed = false;
+                if (inputKey != null && map.remove(inputKey) != null) changed = true;
+                if (fallbackKey != null && map.remove(fallbackKey) != null) changed = true;
+                if (changed) {
+                    String encoded = HdmiPresets.encodeMap(map);
+                    putQuietly(prefKey, encoded.isEmpty() ? null : encoded);
+                }
+            }
+        }
+    }
+
+    private static String hdmiLookup(String prefKey, String inputKey, String fallbackKey) {
+        synchronized (HDMI_LOCK) {
+            if (app == null) return null;
+            Map<String, String> map = HdmiPresets.decodeMap(sp().getString(prefKey, null));
+            if (inputKey != null && !inputKey.isEmpty()) {
+                String v = map.get(inputKey);
+                if (v != null && !v.isEmpty()) return v;
+            }
+            if (fallbackKey != null && !fallbackKey.isEmpty()) {
+                String v = map.get(fallbackKey);
+                if (v != null && !v.isEmpty()) return v;
+            }
+            return null;
+        }
+    }
+
+    private static void hdmiUpdate(String prefKey, String inputKey, String value) {
+        synchronized (HDMI_LOCK) {
+            if (app == null || inputKey == null || inputKey.isEmpty()) return;
+            Map<String, String> map = HdmiPresets.decodeMap(sp().getString(prefKey, null));
+            if (value == null || value.isEmpty()) map.remove(inputKey);
+            else map.put(inputKey, value);
+            String encoded = HdmiPresets.encodeMap(map);
+            putQuietly(prefKey, encoded.isEmpty() ? null : encoded);
+        }
     }
 
     // MARK: - Sleep timer

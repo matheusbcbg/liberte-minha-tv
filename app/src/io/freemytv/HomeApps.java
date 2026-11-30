@@ -178,6 +178,7 @@ final class HomeApps {
             "com.amazon.venezia"));                 // Amazon Appstore
 
     private static final Map<String, Bitmap> TILES = new HashMap<>();   // key → ready card
+    private static final Map<String, Bitmap> INPUT_TILES = new HashMap<>();   // assetId@w → ready HDMI art
     private static final Map<String, Bitmap> LOGOS = new HashMap<>();   // key → colored logo with no background
 
     /**
@@ -504,13 +505,30 @@ final class HomeApps {
             } catch (RuntimeException ignored) {
             }
             String reported = devices.containsKey(info.getId()) ? devices.get(info.getId()) : "";
-            String label = custom != null && custom.length() > 0 ? custom.toString()
-                    : !reported.isEmpty() && connected ? reported : "HDMI " + number;
-            String symbol = connected || custom != null ? deviceSymbol(label) : "hdmi";
+            String tvCustom = custom != null && custom.length() > 0 ? custom.toString().trim() : null;
+            String cec = !reported.isEmpty() && connected ? reported : null;
+            String inputId = info.getId();
+            String fallbackKey = HomeLayout.inputKey("hdmi" + number);
+            String primaryKey = HomeLayout.inputKey(inputId);
+            if (primaryKey == null) primaryKey = fallbackKey;
+            String savedPresetId = Prefs.hdmiPreset(primaryKey, fallbackKey);
+            String savedName = Prefs.hdmiName(primaryKey, fallbackKey);
+            HdmiPresets.Preset savedPreset = HdmiPresets.byId(savedPresetId);
+            String label = HdmiPresets.resolveLabel(savedName, savedPresetId, presetLabel(savedPreset), tvCustom, cec, number);
+            String assetId = HdmiPresets.resolveAssetId(savedPresetId, tvCustom, cec, connected);
+            if (HdmiPresets.GENERIC_ASSET.equals(assetId) && savedName != null) {
+                HdmiPresets.Preset fromName = HdmiPresets.match(savedName);
+                if (fromName != null) assetId = fromName.id;
+            }
+            HdmiPresets.Preset effectivePreset = HdmiPresets.byId(assetId);
+            String symbol = effectivePreset != null ? effectivePreset.fallbackSymbol
+                    : (connected || tvCustom != null || savedName != null ? deviceSymbol(label) : "hdmi");
             Item it = shortcut(INPUT, "hdmi" + number, label, symbol);
-            it.inputId = info.getId();
+            it.inputId = inputId;
             it.number = String.valueOf(number);
             it.connected = connected;
+            it.brand = effectivePreset != null ? effectivePreset.accentColor : 0;
+            it.setTile(inputTile(c, assetId, lowRam(c)));
             out.add(it);
         }
         Collections.sort(out, (a, b) -> a.number.compareTo(b.number));
@@ -590,8 +608,71 @@ final class HomeApps {
         {"tv", "cable", "set-top", "decoder", "decodificador", "tuner", "sky", "claro", "vivo"},
     };
 
+    /** Display name for a curated HDMI preset (translated when generic, fixed when a brand name). */
+    static String presetLabel(HdmiPresets.Preset p) {
+        if (p == null) return null;
+        if (!p.localizable) return p.label;
+        switch (p.id) {
+            case "pc": return Ui.tr("Windows PC");
+            case "streaming": return Ui.tr("Streaming Stick");
+            case "soundbar": return Ui.tr("Soundbar / Audio");
+            case "cable": return Ui.tr("TV Decoder");
+            case "console": return Ui.tr("Game Console");
+            default: return p.label;
+        }
+    }
+
+    /** Cached high-res 16:9 device/console art from assets/hdmi/<assetId>.png (256x144 on low-RAM TVs, 448x252 otherwise). */
+    static Bitmap inputTile(Context c, String assetId, boolean lowRam) {
+        String id = assetId == null || assetId.isEmpty() ? HdmiPresets.GENERIC_ASSET : assetId;
+        int targetW = lowRam ? 256 : 448;
+        int targetH = lowRam ? 144 : 252;
+        String cacheKey = id + "@" + targetW;
+        synchronized (INPUT_TILES) {
+            if (INPUT_TILES.containsKey(cacheKey)) return INPUT_TILES.get(cacheKey);
+        }
+        Bitmap raw = decodeHdmiAsset(c, id);
+        if (raw == null && !HdmiPresets.GENERIC_ASSET.equals(id)) raw = decodeHdmiAsset(c, HdmiPresets.GENERIC_ASSET);
+        Bitmap ready = null;
+        if (raw != null) {
+            ready = Ui.downscale(raw, targetW, targetH);
+            if (ready != raw) raw.recycle();
+            ready.setHasMipMap(true);
+        }
+        synchronized (INPUT_TILES) {
+            Bitmap existing = INPUT_TILES.get(cacheKey);
+            if (existing != null) {
+                if (ready != null && ready != existing) ready.recycle();
+                return existing;
+            }
+            if (ready != null) INPUT_TILES.put(cacheKey, ready);
+            return ready;
+        }
+    }
+
+    private static Bitmap decodeHdmiAsset(Context c, String id) {
+        String path = "hdmi/" + id + ".png";
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            try (InputStream in = c.getAssets().open(path)) {
+                BitmapFactory.decodeStream(in, null, bounds);
+            }
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = 1;
+            if (lowRam(c) && bounds.outWidth >= 768) opts.inSampleSize = 2;
+            try (InputStream in = c.getAssets().open(path)) {
+                return BitmapFactory.decodeStream(in, null, opts);
+            }
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
     /** The icon for an HDMI device, from the words in its name; a name that says nothing (or a plain port) is the HDMI plug. */
     static String deviceSymbol(String name) {
+        HdmiPresets.Preset p = HdmiPresets.match(name);
+        if (p != null) return p.fallbackSymbol;
         String n = name == null ? "" : name.toLowerCase(Locale.ROOT);
         for (String[] group : DEVICE_WORDS) {
             for (int i = 1; i < group.length; i++) if (n.contains(group[i])) return group[0];

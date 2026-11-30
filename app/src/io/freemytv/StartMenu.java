@@ -26,7 +26,7 @@ final class StartMenu extends View {
     }
 
     private static final float W = 520, HEADER = 64, ROW = 72, PAD = 12, RADIUS = 30, INSET = 8, PILL_R = 22, TEXT_X = 28;
-    private static final int MAX_ROWS = 32, DESTRUCTIVE = 0xFFFF453A;
+    private static final int MAX_ROWS = 48, MAX_VISIBLE = 10, DESTRUCTIVE = 0xFFFF453A;
 
     private final StartHost host;
     private final float k;
@@ -35,11 +35,12 @@ final class StartMenu extends View {
     private final Paint veil = new Paint(), pill = new Paint(Paint.ANTI_ALIAS_FLAG), headerPaint, rowPaint;
     private final TextPaint headerText, rowText;
     private final float headerHalf, rowHalf, chevronSize;
-    private final Spring shown = new Spring(0.30f, 0.86f, 0), pillY = new Spring(0.28f, 0.82f, 0);
+    private final Spring shown = new Spring(0.30f, 0.86f, 0), pillY = new Spring(0.28f, 0.82f, 0),
+            scrollY = new Spring(0.28f, 0.82f, 0);
     private final RectF panel = new RectF(), anchor = new RectF(), tmp = new RectF();
     private Spec spec;
     private boolean open, okDown, backDown;
-    private int level = -1, focus;
+    private int level = -1, focus, scrollTop;
     /** The rows at this level (their indexes in spec.rows) and their texts. */
     private final int[] shownRows = new int[MAX_ROWS];
     private final CharSequence[] texts = new CharSequence[MAX_ROWS];
@@ -124,12 +125,15 @@ final class StartMenu extends View {
         String title = owner >= 0 ? "‹ " + (spec.rows[owner] == null ? "" : spec.rows[owner]) : spec.title == null ? "" : spec.title;
         header = TextUtils.ellipsize(title, headerText, textW, TextUtils.TruncateAt.END);
         focus = Math.max(0, Math.min(count - 1, focusRow));
+        scrollTop = HdmiPresets.scrollForFocus(focus, 0, count, MAX_VISIBLE);
+        scrollY.snap(scrollTop);
         place();
     }
 
     /** Under the anchor, or over it when it wouldn't fit above 1020; x clamped into the safe area. */
     private void place() {
-        float h = (2 * PAD + HEADER + ROW * count) * k, w = W * k;
+        int visible = Math.max(1, Math.min(count, MAX_VISIBLE));
+        float h = (2 * PAD + HEADER + ROW * visible) * k, w = W * k;
         float top = anchor.bottom + 16 * k;
         if (top + h > 1020 * k) top = anchor.top - 16 * k - h;
         top = Math.max(60 * k, Math.min(1020 * k - h, top));
@@ -149,6 +153,8 @@ final class StartMenu extends View {
                     if (to != focus) {
                         focus = to;
                         pillY.target = focus;
+                        scrollTop = HdmiPresets.scrollForFocus(focus, scrollTop, count, MAX_VISIBLE);
+                        scrollY.target = scrollTop;
                         invalidate();
                         host.a11yChanged();
                         host.wake();
@@ -191,6 +197,8 @@ final class StartMenu extends View {
             setLevel(-1, 0);
             for (int i = 0; i < count; i++) if (shownRows[i] == owner) at = i;
             focus = at;
+            scrollTop = HdmiPresets.scrollForFocus(focus, scrollTop, count, MAX_VISIBLE);
+            scrollY.snap(scrollTop);
             pillY.snap(focus);
             invalidate();
             host.a11yChanged();
@@ -219,6 +227,7 @@ final class StartMenu extends View {
     boolean step(float dt) {
         boolean busy = shown.step(dt);
         busy |= pillY.step(dt);
+        busy |= scrollY.step(dt);
         if (busy) invalidate();
         if (!open && !busy && getVisibility() == VISIBLE && shown.value < 0.01f) setVisibility(INVISIBLE);
         return busy;
@@ -250,6 +259,8 @@ final class StartMenu extends View {
         if (i < 0 || i >= count) return;
         focus = i;
         pillY.target = i;
+        scrollTop = HdmiPresets.scrollForFocus(focus, scrollTop, count, MAX_VISIBLE);
+        scrollY.target = scrollTop;
         invalidate();
         host.wake();
     }
@@ -261,7 +272,10 @@ final class StartMenu extends View {
     /** The row under (x, y) px, or -1 (a mouse). */
     int hit(float x, float y) {
         if (!open) return -1;
-        for (int i = 0; i < count; i++) {
+        float listTop = panel.top + (PAD + HEADER) * k, listBottom = panel.bottom - PAD * k;
+        if (y < listTop || y > listBottom) return -1;
+        int end = Math.min(count, scrollTop + MAX_VISIBLE);
+        for (int i = scrollTop; i < end; i++) {
             rowRect(i, tmp);
             if (tmp.contains(x, y)) return i;
         }
@@ -273,7 +287,7 @@ final class StartMenu extends View {
     }
 
     private void rowRect(int i, RectF out) {
-        float top = panel.top + (PAD + HEADER + ROW * i) * k;
+        float top = panel.top + (PAD + HEADER + ROW * (i - scrollY.value)) * k;
         out.set(panel.left + PAD * k, top, panel.right - PAD * k, top + ROW * k);
     }
 
@@ -303,14 +317,18 @@ final class StartMenu extends View {
         int ia = Math.round(255 * a);
         headerPaint.setAlpha(Math.round(ia * (CardPainter.DIM >>> 24) / 255f));
         c.drawText(header, 0, header.length(), panel.left + (PAD + TEXT_X) * k, panel.top + (PAD + HEADER / 2) * k + headerHalf, headerPaint);
+        float listTop = panel.top + (PAD + HEADER) * k, listBottom = panel.bottom - PAD * k;
+        int clipSave = c.save();
+        c.clipRect(panel.left, listTop, panel.right, listBottom);
         // The pill under the focused row.
-        float pf = pillY.value;
-        float pt = panel.top + (PAD + HEADER + ROW * pf) * k;
+        float pf = pillY.value - scrollY.value;
+        float pt = listTop + ROW * pf * k;
         tmp.set(panel.left + INSET * k, pt + INSET / 2 * k, panel.right - INSET * k, pt + (ROW - INSET / 2) * k);
         pill.setColor(Ui.alpha(CardPainter.FOCUS, a));
         c.drawRoundRect(tmp, PILL_R * k, PILL_R * k, pill);
         for (int i = 0; i < count; i++) {
-            float top = panel.top + (PAD + HEADER + ROW * i) * k, cy = top + ROW * k / 2;
+            float top = listTop + ROW * (i - scrollY.value) * k, cy = top + ROW * k / 2;
+            if (top + ROW * k < listTop || top > listBottom) continue;
             boolean focused = i == focus;
             boolean red = spec.destructive != null && shownRows[i] < spec.destructive.length && spec.destructive[shownRows[i]];
             int color = red ? DESTRUCTIVE : focused ? CardPainter.FOCUS_TEXT : CardPainter.INK;
@@ -320,6 +338,16 @@ final class StartMenu extends View {
                 Symbols.draw(context, c, "chevron_right", panel.right - (PAD + TEXT_X) * k - chevronSize * 0.4f, cy, chevronSize,
                         Ui.alpha(focused ? CardPainter.FOCUS_TEXT : CardPainter.DIM, a));
             }
+        }
+        c.restoreToCount(clipSave);
+        if (count > MAX_VISIBLE) {
+            float trackH = listBottom - listTop - 16 * k;
+            float thumbH = Math.max(24 * k, trackH * MAX_VISIBLE / count);
+            float maxScroll = Math.max(1, count - MAX_VISIBLE);
+            float thumbTop = listTop + 8 * k + (trackH - thumbH) * Ui.clamp(scrollY.value / maxScroll);
+            tmp.set(panel.right - 10 * k, thumbTop, panel.right - 6 * k, thumbTop + thumbH);
+            pill.setColor(Ui.alpha(CardPainter.DIM, a * 0.45f));
+            c.drawRoundRect(tmp, 2 * k, 2 * k, pill);
         }
     }
 
