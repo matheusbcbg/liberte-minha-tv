@@ -246,7 +246,7 @@ final class StartMenu extends View {
     }
 
     boolean a11yBounds(int i, RectF out) {
-        if (!open || i < 0 || i >= count) return false;
+        if (!open || i < 0 || i >= count || i < scrollTop || i >= scrollTop + MAX_VISIBLE) return false;
         rowRect(i, out);
         return true;
     }

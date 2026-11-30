@@ -1763,6 +1763,8 @@ final class StartView extends ViewGroup implements Choreographer.FrameCallback, 
         String pk = hdmiPrimaryKey(t), fk = hdmiFallbackKey(t);
         Prefs.setHdmiPreset(pk, presetId);
         if (fk != null && !fk.equals(pk)) Prefs.setHdmiPreset(fk, null);
+        Prefs.setHdmiName(pk, null);
+        if (fk != null && !fk.equals(pk)) Prefs.setHdmiName(fk, null);
         pendingFocusKey = t.key;
         HdmiPresets.Preset p = HdmiPresets.byId(presetId);
         if (p != null) toast(Ui.trf("Input set to {device}", "device", HomeApps.presetLabel(p)));

@@ -133,7 +133,8 @@ final class HomeApps {
 
     /** Low memory (TCL's 1 GB models): every MB counts. */
     static boolean lowRam(Context c) {
-        return c.getSystemService(android.app.ActivityManager.class).isLowRamDevice();
+        android.app.ActivityManager am = c.getSystemService(android.app.ActivityManager.class);
+        return am != null && am.isLowRamDevice();
     }
 
     static int shelfVisible(Context c) {
@@ -515,11 +516,7 @@ final class HomeApps {
             String savedName = Prefs.hdmiName(primaryKey, fallbackKey);
             HdmiPresets.Preset savedPreset = HdmiPresets.byId(savedPresetId);
             String label = HdmiPresets.resolveLabel(savedName, savedPresetId, presetLabel(savedPreset), tvCustom, cec, number);
-            String assetId = HdmiPresets.resolveAssetId(savedPresetId, tvCustom, cec, connected);
-            if (HdmiPresets.GENERIC_ASSET.equals(assetId) && savedName != null) {
-                HdmiPresets.Preset fromName = HdmiPresets.match(savedName);
-                if (fromName != null) assetId = fromName.id;
-            }
+            String assetId = HdmiPresets.resolveAssetId(savedPresetId, savedName, tvCustom, cec, connected);
             HdmiPresets.Preset effectivePreset = HdmiPresets.byId(assetId);
             String symbol = effectivePreset != null ? effectivePreset.fallbackSymbol
                     : (connected || tvCustom != null || savedName != null ? deviceSymbol(label) : "hdmi");

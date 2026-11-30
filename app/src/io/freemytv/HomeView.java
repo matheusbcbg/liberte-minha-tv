@@ -4528,6 +4528,8 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
                             HdmiPresets.Preset chosen = presets.get(which);
                             Prefs.setHdmiPreset(pk, chosen.id);
                             if (fk != null && !fk.equals(pk)) Prefs.setHdmiPreset(fk, null);
+                            Prefs.setHdmiName(pk, null);
+                            if (fk != null && !fk.equals(pk)) Prefs.setHdmiName(fk, null);
                             showToast(Ui.trf("Input set to {device}", "device", HomeApps.presetLabel(chosen)));
                             click.open();
                             reload();

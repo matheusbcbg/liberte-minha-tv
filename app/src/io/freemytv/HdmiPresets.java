@@ -40,9 +40,9 @@ final class HdmiPresets {
         new Preset("ps5", "PlayStation 5", false, 0xFF0070D1, "gamepad",
                 "ps5", "playstation 5", "playstation", "ps4", "ps3", "dualsense"),
         new Preset("switch2", "Nintendo Switch 2", false, 0xFFE60012, "gamepad",
-                "nintendo switch 2", "switch 2", "switch2"),
+                "nintendo switch 2", "nintendo switch-2", "switch 2", "switch-2", "switch2"),
         new Preset("switch1", "Nintendo Switch", false, 0xFFE60012, "gamepad",
-                "nintendo switch", "switch", "nintendo"),
+                "nintendo switch", "switch oled", "switch lite", "switch 1", "switch"),
         new Preset("xbox", "Xbox", false, 0xFF107C10, "gamepad",
                 "xbox series x", "xbox series s", "xbox one", "xbox 360", "series x", "series s", "xbox"),
         new Preset("pc", "Windows PC", true, 0xFF0078D4, "tv",
@@ -52,7 +52,7 @@ final class HdmiPresets {
         new Preset("apple_tv", "Apple TV", false, 0xFF8E8E93, "play",
                 "apple tv", "appletv"),
         new Preset("streaming", "Streaming Stick", true, 0xFF5E5CE6, "play",
-                "chromecast", "fire tv", "firetv", "roku", "shield", "mi box", "tv box", "tvbox", "google tv", "android tv", "stick", "streaming"),
+                "nvidia shield", "chromecast", "fire tv", "firetv", "roku", "shield", "mi box", "tv box", "tvbox", "google tv", "android tv", "stick", "streaming"),
         new Preset("soundbar", "Soundbar / Audio", true, 0xFFFF9F0A, "speaker",
                 "soundbar", "sound bar", "receiver", "denon", "yamaha", "marantz", "onkyo", "bose", "sonos", "jbl", "audio", "home theater", "earc", "arc"),
         new Preset("cable", "TV Decoder", true, 0xFF30B0C7, "tv",
@@ -60,7 +60,7 @@ final class HdmiPresets {
         new Preset("mac", "Mac", false, 0xFF64D2FF, "tv",
                 "macbook", "imac", "mac mini", "mac studio", "mac"),
         new Preset("console", "Game Console", true, 0xFFBF5AF2, "gamepad",
-                "console", "game", "retro", "atari", "sega", "wii")
+                "wii u", "wii", "super nintendo", "nintendo entertainment system", "snes", "nintendo 64", "n64", "gamecube", "nes", "console", "game", "retro", "atari", "sega")
     ));
 
     private static final Map<String, Preset> BY_ID;
@@ -83,11 +83,15 @@ final class HdmiPresets {
         if (label == null) return null;
         String lower = label.trim().toLowerCase(Locale.ROOT);
         if (lower.isEmpty()) return null;
+        if (containsToken(lower, "nvidia shield") || containsToken(lower, "shield")) {
+            return byId("streaming");
+        }
         for (Preset p : PRESETS) {
             for (String token : p.tokens) {
                 if (containsToken(lower, token)) return p;
             }
         }
+        if (containsToken(lower, "nintendo")) return byId("switch1");
         return null;
     }
 
@@ -123,8 +127,15 @@ final class HdmiPresets {
     }
 
     static String resolveAssetId(String savedPresetId, String tvCustomLabel, String cecLabel, boolean connected) {
+        return resolveAssetId(savedPresetId, null, tvCustomLabel, cecLabel, connected);
+    }
+
+    static String resolveAssetId(String savedPresetId, String savedCustomName, String tvCustomLabel,
+                                 String cecLabel, boolean connected) {
         Preset saved = byId(savedPresetId);
         if (saved != null) return saved.id;
+        Preset fromSavedName = match(savedCustomName);
+        if (fromSavedName != null) return fromSavedName.id;
         Preset fromCustom = match(tvCustomLabel);
         if (fromCustom != null) return fromCustom.id;
         if (connected) {
