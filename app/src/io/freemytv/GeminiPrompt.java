@@ -122,9 +122,12 @@ final class GeminiPrompt {
         return b.append('"').toString();
     }
 
-    private static final Pattern KEY = Pattern.compile("[A-Za-z0-9_-]{30,64}");
+    private static final Pattern KEY = Pattern.compile("(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{30,256}");
 
-    /** A key as pasted (spaces taken out), or "" when it can't be one (AI Studio's are "AIza" and 35 more). */
+    /**
+     * A key as pasted (spaces taken out), or "" when it can't be one: AI Studio's older keys are "AIza" and 35 more, its
+     * newer ones "AQ." and a longer token with dots. Only a soft shape check: the API decides.
+     */
     static String cleanKey(String pasted) {
         String key = pasted == null ? "" : pasted.replaceAll("\\s+", "");
         return KEY.matcher(key).matches() ? key : "";

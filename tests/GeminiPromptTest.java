@@ -51,6 +51,11 @@ public final class GeminiPromptTest {
         // Keys: the soft shape check (the API decides).
         check(GeminiPrompt.cleanKey(" AIzaSyA1234567890abcdefghijklmnopqrstu \n").equals("AIzaSyA1234567890abcdefghijklmnopqrstu"), "a key");
         check(GeminiPrompt.cleanKey("AIza Sy-_9").isEmpty(), "too short");
+        // AI Studio's newer keys: "AQ." and a longer token with dots (2026).
+        String aq = "AQ.Ab8RN6Ixyz0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-0123456789.abcdEFGH";
+        check(GeminiPrompt.cleanKey(" " + aq + "\n").equals(aq), "a new AQ. key");
+        check(GeminiPrompt.cleanKey("AQ." + "x".repeat(300)).isEmpty(), "too long");
+        check(GeminiPrompt.cleanKey("....................................").isEmpty(), "only dots");
         check(GeminiPrompt.cleanKey("<script>alert(1)</script>xxxxxxxxxxxxxxxxxxx").isEmpty() && GeminiPrompt.cleanKey(null).isEmpty(), "not a key");
 
         // Errors: a refused key, the free limit, a missing model, the rest.
