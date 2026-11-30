@@ -22,6 +22,8 @@ public final class ExploreActivity extends Activity {
     static final String EXTRA_TARGET = "io.freemytv.explore.TARGET";
     /** Words to search for (from TitleLinkActivity), opening the title when one result is clearly it. */
     static final String EXTRA_QUERY = "io.freemytv.explore.QUERY";
+    /** The remote's mic on one of our screens (RemoteKeys): Buscar, listening. */
+    static final String EXTRA_ASK = "io.freemytv.explore.ASK";
     static final int REQUEST_VOICE = 41, REQUEST_WATCH = 42;
     private static final Pattern TARGET = Pattern.compile("^(page:[a-z]{3,10}|(movie|tv)/\\d{1,9})$");
     /** Stopped this long, Explore closes itself (the next open starts fresh and small). */
@@ -29,6 +31,7 @@ public final class ExploreActivity extends Activity {
     /** Back after this long without a target: Explore starts over at Início's hero. */
     static final long RESET_MS = 10 * 60_000L;
     private static int resumedCount;   // Explore activities between onResume and onPause (UI thread)
+    private boolean inFront;   // this one, between onResume and onPause
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable finishStale = this::finish;
@@ -64,6 +67,15 @@ public final class ExploreActivity extends Activity {
         }
     }
 
+    private static boolean ask(Intent i) {
+        if (i == null) return false;
+        try {
+            return i.getBooleanExtra(EXTRA_ASK, false);
+        } catch (RuntimeException e) {   // a malformed extras bundle
+            return false;
+        }
+    }
+
     /** The intent's target, validated again (an extra can come from anywhere that can start us). */
     private static String target(Intent i) {
         if (i == null) return null;
@@ -93,7 +105,8 @@ public final class ExploreActivity extends Activity {
         });
         if (savedInstanceState == null) {
             String q = query(getIntent());
-            if (q != null) view.searchFor(q);   // straight to Buscar: Início isn't built first
+            if (ask(getIntent())) view.ask();   // straight to Buscar, listening
+            else if (q != null) view.searchFor(q);   // straight to Buscar: Início isn't built first
             else view.route(target(getIntent()), false);
         }
     }
@@ -102,7 +115,8 @@ public final class ExploreActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         String q = query(intent);
-        if (q != null) view.searchFor(q);
+        if (ask(intent)) view.ask();
+        else if (q != null) view.searchFor(q);
         else view.route(target(intent), true);
     }
 
@@ -116,12 +130,16 @@ public final class ExploreActivity extends Activity {
         Prefs.reload();
         BrProviders.refresh(this, view::providersChanged);
         resumedCount++;
+        inFront = true;
+        RemoteKeys.voiceTarget(this, VoiceFlag.EXPLORE_FILE, true);   // the remote's mic opens our voice search while we're in front
         view.images().setBudget(48 << 20);
         view.resume();
     }
 
     @Override protected void onPause() {
         resumedCount = Math.max(0, resumedCount - 1);
+        inFront = false;
+        RemoteKeys.voiceTarget(this, VoiceFlag.EXPLORE_FILE, false);
         view.pause();
         super.onPause();
     }
@@ -132,6 +150,11 @@ public final class ExploreActivity extends Activity {
         if (resumedCount == 0) view.images().setBudget(8 << 20);   // not under a newer Explore that is in front
         handler.removeCallbacks(finishStale);
         handler.postDelayed(finishStale, STALE_MS);
+    }
+
+    /** Resumed: the person is looking at it (an answer that comes later may open something only then). */
+    boolean inFront() {
+        return inFront;
     }
 
     /** How long Explore has been stopped (0 if it never was). */

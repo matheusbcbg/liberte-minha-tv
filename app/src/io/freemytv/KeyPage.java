@@ -35,7 +35,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 final class KeyPage {
     /** Whose key a page takes. */
-    static final int TMDB = 0, WATCHMODE = 1, OMDB = 2;
+    static final int TMDB = 0, WATCHMODE = 1, OMDB = 2, GEMINI = 3;
 
     /** Called on the page's own threads, never the UI's. */
     interface Listener {
@@ -56,7 +56,7 @@ final class KeyPage {
     private final ServerSocket server;
     private final String path;
     private final Listener listener;
-    private final int kind;   // TMDB, WATCHMODE or OMDB
+    private final int kind;   // TMDB, WATCHMODE, OMDB or GEMINI
     private final AtomicBoolean taken = new AtomicBoolean();      // a key came: the one this page takes
     private final AtomicInteger answering = new AtomicInteger();   // connections being answered
     private volatile boolean closed;
@@ -262,6 +262,17 @@ final class KeyPage {
     /** How to get a key, then the field to paste it in. */
     private byte[] form() {
         StringBuilder b = top();
+        if (kind == GEMINI) {
+            b.append("<p>").append(esc(Ui.tr("The key lets the remote's mic ask Gemini on this app's screens: titles, apps and short answers.")))
+                    .append("</p><p>").append(esc(Ui.tr("Free, and it takes two minutes:"))).append("</p><ol><li>")
+                    .append(esc(Ui.tr("Open aistudio.google.com/apikey and sign in with your Google account."))).append("</li><li>")
+                    .append(esc(Ui.tr("Choose Create API key and copy the key."))).append("</li><li>")
+                    .append(esc(Ui.tr("Paste the key here and send it."))).append("</li></ol>")
+                    .append("<p class=s>").append(esc(Ui.tr("On Gemini's free tier, Google may use what you ask to improve its products.")))
+                    .append("</p><p><a class=b href=\"https://aistudio.google.com/apikey\" target=_blank rel=noreferrer>")
+                    .append(esc(Ui.tr("Open Google AI Studio"))).append("</a></p>");
+            return bottom(keyField(b, Ui.tr("Gemini key")));
+        }
         if (kind == OMDB) {
             b.append("<p>").append(esc(Ui.tr("The key shows the IMDb score and the Rotten Tomatoes Tomatometer on a title's page.")))
                     .append("</p><p>").append(esc(Ui.tr("Free, and it takes two minutes:"))).append("</p><ol><li>")
@@ -321,7 +332,7 @@ final class KeyPage {
                 .append("border-radius:12px;background:#f5f5f7;color:#1c1c1e;font:600 17px system-ui,sans-serif;text-align:center;")
                 .append("text-decoration:none}.b{background:#3a3a3c;color:#f5f5f7}.s{color:#98989d;font-size:15px}")
                 .append(".ok{color:#7ee08a;font-size:20px}.no{color:#ffc266;font-size:20px}</style>")
-                .append("<h1>").append(esc(kind == OMDB ? Ui.tr("OMDb key") : kind == WATCHMODE ? Ui.tr("Watchmode key") : Ui.tr("TMDB key"))).append(" · ").append(esc(Ui.APP_SHORT)).append("</h1>");
+                .append("<h1>").append(esc(kind == GEMINI ? Ui.tr("Gemini key") : kind == OMDB ? Ui.tr("OMDb key") : kind == WATCHMODE ? Ui.tr("Watchmode key") : Ui.tr("TMDB key"))).append(" · ").append(esc(Ui.APP_SHORT)).append("</h1>");
     }
 
     private static byte[] bottom(StringBuilder b) {

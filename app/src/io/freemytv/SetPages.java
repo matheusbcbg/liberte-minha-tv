@@ -8,13 +8,13 @@ final class SetPages {
     static final String[] IDS = {
             "root", "mode", "metrics", "sleep", "about", "notices", "credits",
             "home", "hidden", "shelf", "topButtons", "look", "widgets", "coins", "remote",
-            "picks", "services", "watchApps", "accounts", "keys.tmdb", "keys.watchmode", "keys.omdb", "saver", "photos",
+            "picks", "services", "watchApps", "accounts", "keys.tmdb", "keys.watchmode", "keys.omdb", "keys.gemini", "saver", "photos",
     };
 
     /**
      * Unknown id → root. Ids: root, mode, metrics, sleep, about, notices, credits (SetSystem);
      * home, hidden, shelf, topButtons, look, widgets, coins, remote (SetHomePages);
-     * picks, services, watchApps, accounts, keys.tmdb, keys.watchmode, keys.omdb, saver, photos (SetPicksPages / SetKeys).
+     * picks, services, watchApps, accounts, keys.tmdb, keys.watchmode, keys.omdb, keys.gemini, saver, photos (SetPicksPages / SetKeys).
      */
     static SetPage build(SetHost h, String id) {
         SetPage p = null;
@@ -38,6 +38,9 @@ final class SetPages {
                     break;
                 case "keys.omdb":
                     p = SetKeys.page(h, KeyPage.OMDB);
+                    break;
+                case "keys.gemini":
+                    p = SetKeys.page(h, KeyPage.GEMINI);
                     break;
                 default:
                     break;

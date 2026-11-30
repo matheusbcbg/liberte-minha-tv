@@ -27,6 +27,7 @@ final class SetPicksPages {
             case "keys.tmdb": return SetKeys.page(h, KeyPage.TMDB);
             case "keys.watchmode": return SetKeys.page(h, KeyPage.WATCHMODE);
             case "keys.omdb": return SetKeys.page(h, KeyPage.OMDB);
+            case "keys.gemini": return SetKeys.page(h, KeyPage.GEMINI);
             case "saver": return saver(h);
             case "photos": return photos(h);
             default: return null;
@@ -256,6 +257,11 @@ final class SetPicksPages {
                 .about(Ui.tr("The key shows the IMDb score and the Rotten Tomatoes Tomatometer on a title's page."));
         omdb.refresh(() -> omdb.value = Recs.omdbKey().isEmpty() ? Ui.tr("Optional") : keyValue(Recs.omdbKey()));
         p.add(omdb);
+
+        final SetRow gemini = SetRow.nav("picks.gemini", Ui.tr("Gemini key"), () -> h.push("keys.gemini"))
+                .about(Ui.tr("The key lets the remote's mic ask Gemini on this app's screens: titles, apps and short answers."));
+        gemini.refresh(() -> gemini.value = Recs.geminiKey().isEmpty() ? Ui.tr("Optional") : keyValue(Recs.geminiKey()));
+        p.add(gemini);
 
         String traktAbout = Ui.tr("With your Trakt account, the picks follow what you watch and want to watch.");
         final SetRow trakt = SetRow.action("picks.trakt", "Trakt", () -> traktOk(h)).icon("person");

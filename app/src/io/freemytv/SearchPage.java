@@ -27,27 +27,32 @@ import java.util.Locale;
 
 /**
  * Buscar: the remote's keyboard on the left, the results on the right (recent searches and trending while the query
- * is short). Bluetooth keyboards type straight in; the SEARCH key starts voice input when the TV has a recognizer.
+ * is short). Bluetooth keyboards type straight in; the SEARCH key and the keyboard's mic start voice input when the TV
+ * has a recognizer. With a Gemini key, what was said goes to Gemini first (Gemini): titles it names become the results
+ * (one sure title opens), an app it names opens, and anything else is answered in the note (and a sheet when long),
+ * over the normal search.
  */
 final class SearchPage extends ExplorePage implements BrowseStack.Host {
     private static final int COLS = 7, ROWS = 6, MAX_RECENT = 8, MAX_QUERY = 60;
     private static final long DEBOUNCE_MS = 400;
     private static final String FILE = "explore-searches.json";
-    /** Key ids per cell: a character, or SPACE / DEL (each two cells wide). */
-    private static final String SPACE = " ", DEL = "\b";
+    /** Key ids per cell: a character, SPACE (two cells wide), DEL or MIC (voice search). */
+    private static final String SPACE = " ", DEL = "\b", MIC = "\u0007";
     private static final String[][] KEYS = {
             {"a", "b", "c", "d", "e", "f", "g"},
             {"h", "i", "j", "k", "l", "m", "n"},
             {"o", "p", "q", "r", "s", "t", "u"},
             {"v", "w", "x", "y", "z", "ç", "'"},
             {"1", "2", "3", "4", "5", "6", "7"},
-            {"8", "9", "0", SPACE, SPACE, DEL, DEL}};
+            {"8", "9", "0", SPACE, SPACE, DEL, MIC}};
 
     private final ExploreImages images;
     private final Tmdb tmdb;
     private Layer layer;
     private Keyboard keyboard;
     private Label note;
+    private TextPaint notePaint;
+    private String geminiNote;   // Gemini's answer for this query: the note keeps it over "No results"
     private BrowseStack stack;
     private final Row recents, trending, results, people;
     private final List<Row> shownRows = new ArrayList<>();
@@ -86,7 +91,8 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
         stack.setGeometry(744 * k, 120 * k, 120 * k, 116 * k);
         keyboard = new Keyboard(c);
         layer.add(keyboard, 0, 0, 720, 1080);
-        note = new Label(c, Ui.text(Ui.medium, 28 * k, CardPainter.DIM), 40 * k);
+        notePaint = new TextPaint(Ui.text(Ui.medium, 28 * k, CardPainter.DIM));
+        note = new Label(c, notePaint, 40 * k);
         layer.add(note, 744, 110, 1080, 60);
         loadRecents();
         showIdle();
@@ -121,7 +127,7 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
     private void loadTrending() {
         if (trending.state == Row.READY && trending.count > 0) return;
         if (!Tmdb.hasKey()) {
-            note.set(Tmdb.rejected() ? Ui.tr("The TMDB key was refused. Check it in Home Settings.")
+            setNote(Tmdb.rejected() ? Ui.tr("The TMDB key was refused. Check it in Home Settings.")
                     : Ui.tr("Add a TMDB key in Home Settings to explore."));
             trending.state = Row.READY;
             return;
@@ -158,6 +164,7 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
 
     private void queryChanged() {
         pickOne = false;
+        geminiNote = null;
         keyboard.queryChanged();
         host.handler().removeCallbacks(debounce);
         if (query.trim().length() < 2) {
@@ -288,8 +295,7 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
     }
 
     private void noResults(String q) {
-        note.set(Ui.trf("No results for “{query}”", "query", q));
-        stack.setGeometry(744 * k, 190 * k, 190 * k, 116 * k);
+        setNote(geminiNote != null ? geminiNote : Ui.trf("No results for “{query}”", "query", q));
         shownRows.clear();
         shownRows.add(trending);
         loadTrending();
@@ -331,8 +337,14 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
         String t = text.trim();
         if (t.length() > MAX_QUERY) t = t.substring(0, MAX_QUERY);
         query = t;
+        geminiNote = null;
         keyboard.queryChanged();
         host.handler().removeCallbacks(debounce);
+        if (!link && query.length() >= 2 && Gemini.on()) {
+            askGemini(query);
+            host.wake();
+            return;
+        }
         pickOne = query.length() >= 2;
         if (pickOne) search();
         else showIdle();
@@ -340,7 +352,184 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
     }
 
     void startVoice() {
-        host.startVoice(TmdbPaths.LANG);
+        if (!host.startVoice(TmdbPaths.LANG)) host.toast(Ui.tr("Voice search isn't available on this TV."));
+    }
+
+    // MARK: - Gemini (with a key: what was said goes to Gemini first)
+
+    private void askGemini(final String q) {
+        pickOne = false;
+        if (searchTicket != null) searchTicket.cancel();
+        final int gen = ++searchGen, pageGen = generation;
+        results.set(new Card[0], 0);
+        results.state = Row.LOADING;
+        results.page = 0;
+        people.set(new Card[0], 0);
+        people.state = Row.READY;
+        shownRows.clear();
+        shownRows.add(results);
+        shownRows.add(people);
+        stack.setRows(shownRows);
+        setNote(Ui.tr("Asking Gemini…"));
+        Gemini.ask(context(), q, Ui.locale().toLanguageTag(), host.handler(), reply -> {
+            if (stale(pageGen) || gen != searchGen || !q.equals(query.trim())) return;
+            geminiAnswered(q, reply);
+        });
+    }
+
+    private void geminiAnswered(String q, Gemini.Reply r) {
+        // A toast: the spoken search below may open its one sure title at once, and a note there would go unread.
+        if (r.status == Gemini.REFUSED) {
+            host.toast(Ui.tr("The Gemini key was refused. Check it in Home Settings."));
+            searchNow(true, null);
+            return;
+        }
+        if (r.status == Gemini.LIMIT) {
+            host.toast(Ui.tr("Gemini's free limit was reached. Try again later."));
+            searchNow(true, null);
+            return;
+        }
+        if (r.status != Gemini.OK || r.answer == null) {
+            searchNow(true, null);   // offline or failed: the spoken search as before
+            return;
+        }
+        GeminiPrompt.Answer a = r.answer;
+        if (a.kind == GeminiPrompt.TITLES && Tmdb.hasKey()) {
+            findTitles(q, a);
+            return;
+        }
+        if (a.kind == GeminiPrompt.APP && r.launch != null && inFront()) {   // never over what they went to meanwhile
+            showIdle();
+            String opening = Ui.trf("Opening {app}…", "app", r.appLabel == null ? a.app : r.appLabel);
+            setNote(opening);
+            host.announce(opening);
+            try {
+                host.activity().startActivity(r.launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (android.content.ActivityNotFoundException | SecurityException e) {
+                Safe.log("gemini app", e);
+                answer(a.text);
+            }
+            return;
+        }
+        answer(a.text);
+    }
+
+    /** Buscar is the page shown and Explore is in front: only then may a late answer open an app, a page or a sheet. */
+    private boolean inFront() {
+        ExploreActivity a = host.activity();
+        return host.isCurrent(this) && a != null && a.inFront();
+    }
+
+    /** The note over the rows: the rows move down to make room for it while it has text. */
+    private void setNote(String text) {
+        String t = text == null ? "" : text;
+        note.set(t);
+        float top = (t.isEmpty() ? 120 : 190) * k;
+        stack.setGeometry(744 * k, top, top, 116 * k);
+    }
+
+    /** The normal search of what was said (pick: its one sure title opens), with a note over it, or none. */
+    private void searchNow(boolean pick, String noteText) {
+        if (Tmdb.hasKey()) {
+            pickOne = pick;
+            search();
+        } else {
+            showIdle();
+        }
+        if (noteText != null) {
+            geminiNote = noteText;
+            setNote(noteText);
+        }
+    }
+
+    /**
+     * Gemini's answer in the note (a sheet too when it doesn't fit, if Buscar is still in front), over the normal
+     * search's results. Without an answer, that search's own note shows: no results, or the missing TMDB key.
+     */
+    private void answer(String text) {
+        searchNow(false, null);
+        if (text == null || text.isEmpty()) return;
+        String line = TextUtils.ellipsize(text, notePaint, 1080 * k, TextUtils.TruncateAt.END).toString();
+        geminiNote = line;
+        setNote(line);
+        host.announce(text);
+        if (!line.equals(text) && inFront()) host.showSheet("Gemini", text);
+    }
+
+    /** Each title Gemini named, looked up on TMDB (its type and year checked); the ones found are the results. */
+    private void findTitles(final String q, final GeminiPrompt.Answer a) {
+        final int gen = searchGen, n = a.titles.length;
+        final ExploreModel.Title[] found = new ExploreModel.Title[n];
+        final boolean[] done = new boolean[n], sure = new boolean[n];
+        final int[] left = {n};
+        for (int i = 0; i < n; i++) {
+            final int at = i;
+            tmdb.search(a.titles[i], 1, (value, status, fresh) -> {
+                if (done[at] || gen != searchGen || !q.equals(query.trim())) return;
+                done[at] = true;   // a cached answer, then a fresh one: counted once
+                found[at] = titleFor(a, at, value, sure);
+                if (--left[0] == 0) titlesFound(q, a, found, sure);
+            });
+        }
+    }
+
+    /**
+     * The result that is Gemini's title: TitleMatch.voicePick on "title year" (sure[i] then), else the most popular of
+     * that name.
+     */
+    private static ExploreModel.Title titleFor(GeminiPrompt.Answer a, int i, ExploreModel.Page value, boolean[] sure) {
+        if (value == null || value.items == null) return null;
+        int want = a.types[i] == GeminiPrompt.MOVIE ? ExploreModel.MOVIE : a.types[i] == GeminiPrompt.TV ? ExploreModel.TV : 0;
+        ArrayList<ExploreModel.Title> all = new ArrayList<>(), typed = new ArrayList<>();
+        for (ExploreModel.Title t : value.items) {
+            if (t == null || t.kind == ExploreModel.PERSON || t.id <= 0) continue;
+            all.add(t);
+            if (t.kind == want) typed.add(t);
+        }
+        ExploreModel.Title[] list = (typed.isEmpty() ? all : typed).toArray(new ExploreModel.Title[0]);
+        Arrays.sort(list, (x, y) -> Float.compare(y.popularity, x.popularity));
+        ExploreModel.Title match = sure(GeminiPrompt.pickQuery(a.titles[i], a.years[i]), list);
+        if (match != null) {
+            sure[i] = true;
+            return match;
+        }
+        String name = TitleMatch.plain(a.titles[i]);
+        for (ExploreModel.Title t : list) {
+            if (name.equals(TitleMatch.plain(t.title)) || name.equals(TitleMatch.plain(t.original))) return t;
+        }
+        return null;
+    }
+
+    private void titlesFound(String q, GeminiPrompt.Answer a, ExploreModel.Title[] found, boolean[] sure) {
+        ArrayList<ExploreModel.Title> titles = new ArrayList<>();
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        for (ExploreModel.Title t : found) if (t != null && seen.add(t.kind + "/" + t.id)) titles.add(t);
+        if (titles.isEmpty()) {
+            answer(a.text);
+            return;
+        }
+        Card[] cards = new Card[titles.size()];
+        for (int i = 0; i < cards.length; i++) cards[i] = BrowsePage.titleCard(titles.get(i), Catalog.POSTER, 0, false);
+        results.set(cards, cards.length);
+        results.page = 1;
+        results.totalPages = 1;   // Gemini's list: no second page to ask TMDB for
+        results.state = Row.READY;
+        people.set(new Card[0], 0);
+        people.state = Row.READY;
+        shownRows.clear();
+        shownRows.add(results);
+        stack.setRows(shownRows);
+        stack.rowChanged(results);
+        if (!a.text.isEmpty()) {
+            geminiNote = TextUtils.ellipsize(a.text, notePaint, 1080 * k, TextUtils.TruncateAt.END).toString();
+            setNote(geminiNote);
+            host.announce(a.text);
+        } else {
+            setNote("");
+        }
+        // Asked for one title, clearly found (its year checked, not only its name): its page.
+        if (a.titles.length == 1 && titles.size() == 1 && sure[0] && inFront()) open(titles.get(0));
+        host.wake();
     }
 
     // MARK: - Recent searches (filesDir/explore-searches.json, written on Safe.IO)
@@ -485,7 +674,9 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
         if (ok) {
             String key = KEYS[keyRow][keyCol];
             host.click().open();
-            if (DEL.equals(key)) {
+            if (MIC.equals(key)) {
+                startVoice();
+            } else if (DEL.equals(key)) {
                 if (longPress) clear();
                 else backspace();
             } else if (!longPress || !SPACE.equals(key)) {
@@ -645,7 +836,7 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
             int i = id % 1000 - 1;
             if (i < 0 || i >= ROWS * COLS) return "";
             String key = KEYS[i / COLS][i % COLS];
-            return SPACE.equals(key) ? Ui.tr("Space") : DEL.equals(key) ? Ui.tr("Delete") : key;
+            return SPACE.equals(key) ? Ui.tr("Space") : DEL.equals(key) ? Ui.tr("Delete") : MIC.equals(key) ? Ui.tr("Voice search") : key;
         }
         return stack.a11yText(id);
     }
@@ -708,7 +899,7 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
     /** The query field and the keys; a hardware layer over a solid background (cards slide out under it). */
     private final class Keyboard extends View {
         private final Paint field, placeholder, key, keyFocused, fill = new Paint(Paint.ANTI_ALIAS_FLAG), icon = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path backspace;
+        private final Path backspace, mic;
         private final RectF box = new RectF();
         private String shownQuery = "", spaceLabel = "", placeholderText = "";
         private float queryW, spaceW, fieldHalf, keyHalf;
@@ -722,6 +913,7 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
             key = Ui.text(Ui.medium, 28 * k, CardPainter.INK);
             keyFocused = Ui.text(Ui.medium, 28 * k, CardPainter.FOCUS_TEXT);
             backspace = ExploreIcons.backspace(34 * k);
+            mic = ExploreIcons.mic(34 * k);
             fieldHalf = Ui.halfCap(field);
             keyHalf = Ui.halfCap(key);
             setLayerType(LAYER_TYPE_HARDWARE, null);
@@ -809,11 +1001,11 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
                     fill.setColor(f ? CardPainter.FOCUS : CardPainter.PILL);
                     c.drawRoundRect(box, 14 * k, 14 * k, fill);
                     Paint p = f ? keyFocused : key;
-                    if (DEL.equals(id)) {
+                    if (DEL.equals(id) || MIC.equals(id)) {
                         icon.setColor(f ? CardPainter.FOCUS_TEXT : CardPainter.INK);
                         c.save();
                         c.translate(box.centerX() - 17 * k, box.centerY() - 17 * k);
-                        c.drawPath(backspace, icon);
+                        c.drawPath(DEL.equals(id) ? backspace : mic, icon);
                         c.restore();
                     } else if (SPACE.equals(id)) {
                         c.drawText(spaceLabel, box.centerX() - spaceW / 2, box.centerY() + keyHalf, p);

@@ -412,6 +412,19 @@ final class Prefs {
         version++;
     }
 
+    /** The Gemini key given on the TV, or "": then config.properties' one (Recs.geminiKey). Never logged. */
+    static String geminiKey() { return app == null ? "" : sp().getString("geminiKey", "").trim(); }
+
+    static void setGeminiKey(String key) {
+        sp().edit().putString("geminiKey", key).commit();
+        version++;
+        try {
+            HomeMode.ensureRemoteService(app, 3_000);   // the key service also carries the mic (RemoteKeys.serviceWanted)
+        } catch (RuntimeException e) {
+            Safe.log("gemini service", e);
+        }
+    }
+
     // MARK: - Shelf
 
     /** Packages on the home shelf, in order; null until the user edits it (then the built-in list applies). */

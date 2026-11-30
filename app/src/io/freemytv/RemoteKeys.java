@@ -73,11 +73,14 @@ final class RemoteKeys {
         return TCL || STEM_NETFLIX || KTC || SONY || XIAOMI || HISENSE || GOOGLE_STREAMER || JVC_SKYWORTH;
     }
 
-    /** The key service is on only where the filter is safe, and while a button opens something (else it has no work). */
+    /**
+     * The key service is on only where the filter is safe, and while a button opens something or a Gemini key is set
+     * (the mic, held on our screens, then asks Gemini instead of the system's assistant); else it has no work.
+     */
     static boolean serviceWanted() {
         if (!supported() || !FILTER_SAFE) return false;
         for (int key : Prefs.KEYS) if (!Prefs.keyApp(key).isEmpty()) return true;
-        return false;
+        return Gemini.on();
     }
 
     private static boolean is(String maker) {
@@ -86,6 +89,7 @@ final class RemoteKeys {
 
     /** Opens the app for this key on its first press. True if the key is ours and in use (it is then consumed). */
     static boolean onKey(Context c, KeyEvent e) {
+        if (VoiceFlag.voiceKey(e.getKeyCode())) return voice(c, e);
         if (!supported()) return false;
         // BUTTON_3 is also a game controller's button: keys from a gamepad or a joystick are left alone.
         int source = e.getSource();
@@ -141,6 +145,77 @@ final class RemoteKeys {
             }
         }
         return true;
+    }
+
+    /** Whether the press of the mic being held goes to our voice search (decided on its first key-down). */
+    private static boolean voicePress;
+
+    /**
+     * The remote's mic: while one of our screens is in front (filesDir/voice-target holds the pid of its process, still
+     * ours), the whole press is ours and opens Explore's voice search (with a Gemini key, Gemini answers). Anywhere else
+     * it goes on to the system's assistant. Only the key service decides: our own activities' views handle it themselves.
+     */
+    private static boolean voice(Context c, KeyEvent e) {
+        if (c instanceof android.app.Activity) return false;
+        if (e.getAction() != KeyEvent.ACTION_DOWN || e.getRepeatCount() != 0) {
+            boolean ours = voicePress;
+            if (e.getAction() == KeyEvent.ACTION_UP) voicePress = false;
+            return ours;
+        }
+        voicePress = ourScreenInFront(c);
+        if (voicePress) {
+            AppLog.w("remote voice key -> app");
+            try {
+                c.startActivity(new Intent(c, ExploreActivity.class).putExtra(ExploreActivity.EXTRA_ASK, true)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (android.content.ActivityNotFoundException | SecurityException ex) {
+                AppLog.w("remote voice target unavailable");
+            }
+        }
+        return voicePress;
+    }
+
+    /** A voice-target file names its own live process. A few tiny reads, only for the mic's key-down. */
+    private static boolean ourScreenInFront(Context c) {
+        for (String name : VoiceFlag.FILES) {
+            int pid = VoiceFlag.pid(readSmall(new java.io.File(c.getFilesDir(), name)));
+            if (pid > 0 && VoiceFlag.owns(name, readSmall(new java.io.File("/proc/" + pid + "/cmdline")))) return true;
+        }
+        return false;
+    }
+
+    private static String readSmall(java.io.File f) {
+        try (java.io.InputStream in = new java.io.FileInputStream(f)) {
+            byte[] b = new byte[64];
+            int n = in.read(b);
+            return n <= 0 ? null : new String(b, 0, n, java.nio.charset.StandardCharsets.US_ASCII);
+        } catch (java.io.IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Our screen came to the front (its pid in its own file, VoiceFlag.HOME_FILE or EXPLORE_FILE) or left it (the file
+     * goes). Only this process writes that file, so a pause here can't take away another process's. On Safe.IO, never
+     * the UI thread. The home screen and Explore each call it from onResume and onPause.
+     */
+    static void voiceTarget(Context c, String file, boolean front) {
+        final java.io.File f = new java.io.File(c.getFilesDir(), file);
+        final int pid = android.os.Process.myPid();
+        Safe.IO.execute(Safe.wrap("voice target", () -> {
+            if (front) {
+                java.io.File part = new java.io.File(f.getPath() + ".part");
+                try (java.io.OutputStream out = new java.io.FileOutputStream(part)) {
+                    out.write(Integer.toString(pid).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                } catch (java.io.IOException e) {
+                    Safe.log("voice target", e);
+                    return;
+                }
+                if (!part.renameTo(f)) Safe.log("voice target", new java.io.IOException());
+            } else if (f.exists() && !f.delete()) {
+                Safe.log("voice target", new java.io.IOException());
+            }
+        }));
     }
 
     /** The app's TV launcher, or its plain one (kept here, not in HomeApps, so the key process stays small). */

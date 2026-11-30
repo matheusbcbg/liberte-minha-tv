@@ -291,6 +291,51 @@ final class Recs {
         return cachedOmdbKey;
     }
 
+    private static volatile String cachedGeminiKey = "";
+    private static volatile int geminiKeyVersion = -1;
+
+    /** The Gemini key given on the TV, else the one built in from config.properties. Never logged. */
+    static String geminiKey() {
+        int version = Prefs.version;
+        if (version != geminiKeyVersion) {
+            String given = Prefs.geminiKey();
+            cachedGeminiKey = given.isEmpty() ? Config.GEMINI_KEY.trim() : given;
+            geminiKeyVersion = version;
+        }
+        return cachedGeminiKey;
+    }
+
+    /** A Gemini key as pasted (spaces taken out), or "" when it can't be one (GeminiPrompt.cleanKey). */
+    static String cleanGeminiKey(String pasted) {
+        return GeminiPrompt.cleanKey(pasted);
+    }
+
+    /**
+     * Asks Gemini whether a key works, before it's saved: null if it does, else why not. Listing the models costs no
+     * tokens; the key goes only in the x-goog-api-key header, never in the URL, and no redirect is followed.
+     */
+    static String checkGeminiKey(String key) {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(Gemini.API + "models?pageSize=1").openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(10000);
+            c.setRequestProperty("x-goog-api-key", key);
+            try {
+                int code = c.getResponseCode();
+                InputStream err = code >= 400 ? c.getErrorStream() : null;
+                int status = GeminiPrompt.status(code, err == null ? "" : read(err));
+                if (status == GeminiPrompt.OK) return null;
+                if (status == GeminiPrompt.REFUSED) return Ui.tr("Gemini refused this key.");
+                return Ui.trf("Couldn't reach Gemini: {error}", "error", "HTTP " + code);
+            } finally {
+                c.disconnect();
+            }
+        } catch (IOException | RuntimeException e) {
+            return Ui.trf("Couldn't reach Gemini: {error}", "error", e.getClass().getSimpleName());
+        }
+    }
+
     /** An OMDb key as pasted (spaces taken out), or "" when it can't be one: OMDb's are short, 8 letters and digits. */
     static String cleanOmdbKey(String pasted) {
         String key = pasted == null ? "" : pasted.replaceAll("\\s+", "");

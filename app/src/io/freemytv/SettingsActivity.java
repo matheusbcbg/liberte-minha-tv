@@ -583,7 +583,7 @@ public class SettingsActivity extends Activity {
         // TMDB key: the page a phone opens (KeyPage), its QR code and what the screen says, all made when they change,
         // never while drawing.
         private KeyPage keyPage;
-        private int keyKind = KeyPage.TMDB;   // whose key the screen is (KeyPage.TMDB, WATCHMODE or OMDB)
+        private int keyKind = KeyPage.TMDB;   // whose key the screen is (KeyPage.TMDB, WATCHMODE, OMDB or GEMINI)
         private Bitmap keyQr;
         private boolean keyChecking;
         private int[] keyRowIds = new int[0];
@@ -1363,7 +1363,7 @@ public class SettingsActivity extends Activity {
                 CLOCKS = {"auto", "24", "12"};
         /** Home Settings: language, temperature, theme, clock, my photos, sounds, top of the screen, picks, Continue
          *  Watching's apps, watch from the screensaver, Android apps, status icons, Recent Apps, weather, city, forecast,
-         *  now playing, Home Assistant (only on builds with its address), quotes, one row per coin, then the TMDB, Watchmode and OMDb keys and
+         *  now playing, Home Assistant (only on builds with its address), quotes, one row per coin, then the TMDB, Watchmode, OMDb and Gemini keys and
          *  updates (the last row). */
         private static final int CLOCK_ROW = 3, PHOTOS_ROW = 4, TOP_ROW = 6, PICKS_ROW = 7, WATCH_ROW = 8,
                 SAVER_ROW = 9, ANDROID_APPS_ROW = 10, STATUS_ICONS_ROW = 11, RECENTS_ROW = 12, POWER_ON_ROW = 13,
@@ -1408,6 +1408,7 @@ public class SettingsActivity extends Activity {
             l.add(Ui.tr("TMDB key"));
             l.add(Ui.tr("Watchmode key"));
             l.add(Ui.tr("OMDb key"));
+            l.add(Ui.tr("Gemini key"));
             l.add(Ui.tr("Updates"));
             return l.toArray(new String[0]);
         }
@@ -1418,28 +1419,34 @@ public class SettingsActivity extends Activity {
         }
 
         private int keyRow() {
-            return updatesRow() - 3;
+            return updatesRow() - 4;
         }
 
         private int watchmodeRow() {
-            return updatesRow() - 2;
+            return updatesRow() - 3;
         }
 
         private int omdbRow() {
+            return updatesRow() - 2;
+        }
+
+        private int geminiRow() {
             return updatesRow() - 1;
         }
 
-        /** The key row's kind (KeyPage.TMDB, WATCHMODE or OMDB), or -1 for another row. */
+        /** The key row's kind (KeyPage.TMDB, WATCHMODE, OMDB or GEMINI), or -1 for another row. */
         private int keyKindAt(int row) {
-            return row == keyRow() ? KeyPage.TMDB : row == watchmodeRow() ? KeyPage.WATCHMODE : row == omdbRow() ? KeyPage.OMDB : -1;
+            return row == keyRow() ? KeyPage.TMDB : row == watchmodeRow() ? KeyPage.WATCHMODE : row == omdbRow() ? KeyPage.OMDB
+                    : row == geminiRow() ? KeyPage.GEMINI : -1;
         }
 
         private String keyTitle() {
-            return keyKind == KeyPage.OMDB ? Ui.tr("OMDb key") : keyKind == KeyPage.WATCHMODE ? Ui.tr("Watchmode key") : Ui.tr("TMDB key");
+            return keyKind == KeyPage.GEMINI ? Ui.tr("Gemini key") : keyKind == KeyPage.OMDB ? Ui.tr("OMDb key") : keyKind == KeyPage.WATCHMODE ? Ui.tr("Watchmode key") : Ui.tr("TMDB key");
         }
 
         private String checkingText() {
-            return keyKind == KeyPage.OMDB ? Ui.tr("Checking the key with OMDb…")
+            return keyKind == KeyPage.GEMINI ? Ui.tr("Checking the key with Gemini…")
+                    : keyKind == KeyPage.OMDB ? Ui.tr("Checking the key with OMDb…")
                     : keyKind == KeyPage.WATCHMODE ? Ui.tr("Checking the key with Watchmode…") : Ui.tr("Checking the key with TMDB…");
         }
 
@@ -1531,10 +1538,11 @@ public class SettingsActivity extends Activity {
             if (HOME_ROW >= 0) v[HOME_ROW] = onOff(HomeAssistant.on(getContext()));
             v[QUOTES_ROW] = onOff(Prefs.quotes());
             // No quotes widget, nowhere to show prices: the coins read as off (and stay locked) until it is back on.
-            for (int i = COIN_ROWS; i < v.length - 4; i++) v[i] = onOff(Prefs.quotes() && Prefs.coin(i - COIN_ROWS));
-            v[v.length - 4] = keyValue(Recs.key());
-            v[v.length - 3] = keyValue(Recs.watchmodeKey());
-            v[v.length - 2] = keyValue(Recs.omdbKey());
+            for (int i = COIN_ROWS; i < v.length - 5; i++) v[i] = onOff(Prefs.quotes() && Prefs.coin(i - COIN_ROWS));
+            v[v.length - 5] = keyValue(Recs.key());
+            v[v.length - 4] = keyValue(Recs.watchmodeKey());
+            v[v.length - 3] = keyValue(Recs.omdbKey());
+            v[v.length - 2] = keyValue(Recs.geminiKey());
             v[v.length - 1] = updatesValue();
             return v;
         }
@@ -1985,7 +1993,11 @@ public class SettingsActivity extends Activity {
             keyStatus = null;
             keyRowIds = new int[0];
             // The steps, in the TV's language, beside the code; the phone's page says the same.
-            String steps = Ui.tr("Free, and it takes two minutes:") + (kind == KeyPage.OMDB
+            String steps = Ui.tr("Free, and it takes two minutes:") + (kind == KeyPage.GEMINI
+                    ? "\n1. " + Ui.tr("Open aistudio.google.com/apikey and sign in with your Google account.")
+                    + "\n2. " + Ui.tr("Choose Create API key and copy the key.")
+                    + "\n3. " + Ui.tr("Scan this code with your phone and paste the key there.")
+                    : kind == KeyPage.OMDB
                     ? "\n1. " + Ui.tr("Create a free key at omdbapi.com (choose FREE).")
                     + "\n2. " + Ui.tr("Open the link OMDb e-mails you to activate the key.")
                     + "\n3. " + Ui.tr("Scan this code with your phone and paste the key there.")
@@ -1998,7 +2010,9 @@ public class SettingsActivity extends Activity {
                     + "\n3. " + Ui.tr("Scan this code with your phone and paste the API Read Access Token (or the API Key) there."));
             int width = Math.round((LIST_R - LIST_X - 60 - QR_SIDE - 40) * k);
             keySteps = StaticLayout.Builder.obtain(steps, 0, steps.length(), notice, width).setLineSpacing(6 * k, 1).build();
-            String purpose = kind == KeyPage.OMDB ? Ui.tr("The key shows the IMDb score and the Rotten Tomatoes Tomatometer on a title's page.")
+            String purpose = kind == KeyPage.GEMINI ? Ui.tr("The key lets the remote's mic ask Gemini on this app's screens: titles, apps and short answers.")
+                    + " " + Ui.tr("On Gemini's free tier, Google may use what you ask to improve its products.")
+                    : kind == KeyPage.OMDB ? Ui.tr("The key shows the IMDb score and the Rotten Tomatoes Tomatometer on a title's page.")
                     : kind == KeyPage.WATCHMODE ? Ui.tr("The key makes a pick open the title's page in its app, where the app allows it.")
                     : Ui.tr("The key brings the picks: what's trending on your streaming apps, with their photos on the screensaver.");
             keyPurpose = StaticLayout.Builder.obtain(purpose, 0, purpose.length(), notice, Math.round((LIST_R - LIST_X - 60) * k))
@@ -2009,7 +2023,7 @@ public class SettingsActivity extends Activity {
 
         private void closeKeyScreen() {
             stopKeyPage();
-            showSettingsRow(keyKind == KeyPage.OMDB ? omdbRow() : keyKind == KeyPage.WATCHMODE ? watchmodeRow() : keyRow());
+            showSettingsRow(keyKind == KeyPage.GEMINI ? geminiRow() : keyKind == KeyPage.OMDB ? omdbRow() : keyKind == KeyPage.WATCHMODE ? watchmodeRow() : keyRow());
         }
 
         /**
@@ -2115,9 +2129,18 @@ public class SettingsActivity extends Activity {
             return why;
         }
 
+        /** As saveKey, for the Gemini key. */
+        private String saveGeminiKey(String pasted) {
+            String key = Recs.cleanGeminiKey(pasted);
+            String why = key.isEmpty() ? Ui.tr("That doesn't look like a Gemini key.") : Recs.checkGeminiKey(key);
+            if (why == null) Prefs.setGeminiKey(key);
+            keyChecked(why, KeyPage.GEMINI, Ui.tr("Saved. The remote's mic asks Gemini on this app's screens."));
+            return why;
+        }
+
         /** Off the UI thread: checks and saves a key of this kind. */
         private String saveKey(int kind, String pasted) {
-            return kind == KeyPage.OMDB ? saveOmdbKey(pasted) : kind == KeyPage.WATCHMODE ? saveWatchmodeKey(pasted) : saveKey(pasted);
+            return kind == KeyPage.GEMINI ? saveGeminiKey(pasted) : kind == KeyPage.OMDB ? saveOmdbKey(pasted) : kind == KeyPage.WATCHMODE ? saveWatchmodeKey(pasted) : saveKey(pasted);
         }
 
         private void keyChecked(String why, int kind, String saved) {
@@ -2143,7 +2166,7 @@ public class SettingsActivity extends Activity {
             int n = 0;
             if (keyPage == null && !keyChecking) ids[n++] = K_NEW;
             ids[n++] = K_TYPE;
-            if (!(keyKind == KeyPage.OMDB ? Prefs.omdbKey() : keyKind == KeyPage.WATCHMODE ? Prefs.watchmodeKey() : Prefs.tmdbKey()).isEmpty()) ids[n++] = K_REMOVE;
+            if (!(keyKind == KeyPage.GEMINI ? Prefs.geminiKey() : keyKind == KeyPage.OMDB ? Prefs.omdbKey() : keyKind == KeyPage.WATCHMODE ? Prefs.watchmodeKey() : Prefs.tmdbKey()).isEmpty()) ids[n++] = K_REMOVE;
             boolean added = n > 0 && ids[0] == K_NEW && (keyRowIds.length == 0 || keyRowIds[0] != K_NEW);
             keyRowIds = java.util.Arrays.copyOf(ids, n);
             if (screen != TMDB_KEY) return;
@@ -2206,10 +2229,12 @@ public class SettingsActivity extends Activity {
         /** Asks, then forgets the key given on the TV (one built in from config.properties is used again). */
         private void askRemoveKey() {
             AlertDialog dialog = new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                    .setTitle(keyKind == KeyPage.OMDB ? Ui.tr("Remove the OMDb key?")
+                    .setTitle(keyKind == KeyPage.GEMINI ? Ui.tr("Remove the Gemini key?")
+                            : keyKind == KeyPage.OMDB ? Ui.tr("Remove the OMDb key?")
                             : keyKind == KeyPage.WATCHMODE ? Ui.tr("Remove the Watchmode key?") : Ui.tr("Remove the TMDB key?"))
                     .setPositiveButton(Ui.tr("Remove"), (d, which) -> {
-                        if (keyKind == KeyPage.OMDB) Prefs.setOmdbKey("");
+                        if (keyKind == KeyPage.GEMINI) Prefs.setGeminiKey("");
+                        else if (keyKind == KeyPage.OMDB) Prefs.setOmdbKey("");
                         else if (keyKind == KeyPage.WATCHMODE) Prefs.setWatchmodeKey("");
                         else Prefs.setTmdbKey("");
                         keyStatus = null;   // the row and Home Settings say it

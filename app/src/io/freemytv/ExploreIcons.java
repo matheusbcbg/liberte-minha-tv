@@ -5,7 +5,7 @@ import android.graphics.RectF;
 
 /**
  * Explore's few icons as filled Paths in a size × size box from (0, 0), made once at layout time (never in onDraw):
- * the assets/symbols set has no star, magnifier or backspace.
+ * the assets/symbols set has no star, magnifier, backspace or microphone.
  */
 final class ExploreIcons {
     private ExploreIcons() {}
@@ -76,6 +76,33 @@ final class ExploreIcons {
         Path out = new Path();
         if (!out.op(tag, x, Path.Op.DIFFERENCE)) return tag;
         return out;
+    }
+
+    /** A microphone: the capsule, the cradle around its lower half, the stem and the foot. */
+    static Path mic(float size) {
+        float w = size * 0.34f, cx = size / 2;
+        Path out = new Path();
+        out.addRoundRect(new RectF(cx - w / 2, size * 0.04f, cx + w / 2, size * 0.62f), w / 2, w / 2, Path.Direction.CW);
+        float r = size * 0.3f, t = size * 0.075f, cy = size * 0.42f;
+        Path ring = new Path();
+        ring.setFillType(Path.FillType.EVEN_ODD);
+        ring.addCircle(cx, cy, r, Path.Direction.CW);
+        ring.addCircle(cx, cy, r - t, Path.Direction.CW);
+        Path lower = new Path();
+        lower.addRect(new RectF(0, cy, size, size), Path.Direction.CW);
+        Path cradle = new Path();
+        if (cradle.op(ring, lower, Path.Op.INTERSECT)) union(out, cradle);
+        Path stem = new Path();
+        stem.addRect(new RectF(cx - t / 2, cy + r - t / 2, cx + t / 2, size * 0.9f), Path.Direction.CW);
+        union(out, stem);
+        Path foot = new Path();
+        foot.addRoundRect(new RectF(cx - size * 0.2f, size * 0.86f, cx + size * 0.2f, size * 0.86f + t), t / 2, t / 2, Path.Direction.CW);
+        union(out, foot);
+        return out;
+    }
+
+    private static void union(Path p, Path part) {
+        if (!p.op(part, Path.Op.UNION)) p.addPath(part);
     }
 
     private static void bar(Path p, float cx, float cy, float arm, float half, int dir) {

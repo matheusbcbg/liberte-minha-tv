@@ -649,6 +649,7 @@ final class ExploreView extends ViewGroup implements Choreographer.FrameCallback
                 }
                 return true;
             case KeyEvent.KEYCODE_VOICE_ASSIST:
+            case KeyEvent.KEYCODE_ASSIST:
                 if (current instanceof SearchPage) {
                     if (down && e.getRepeatCount() == 0) ((SearchPage) current).startVoice();
                     return true;
@@ -783,16 +784,37 @@ final class ExploreView extends ViewGroup implements Choreographer.FrameCallback
         }
     }
 
-    void startVoice(String language) {
+    /** The remote's mic on one of our screens (ExploreActivity.EXTRA_ASK): Buscar, then voice input. */
+    void ask() {
+        if (destroyed) return;
+        try {
+            openSearch();
+            ExplorePage s = roots[Catalog.SEARCH];
+            // Posted: from onCreate, the recognizer opens over a first frame of Buscar, not over nothing.
+            if (s instanceof SearchPage) handler.post(guard(this, "voice ask", ((SearchPage) s)::startVoice));
+        } catch (RuntimeException e) {
+            Safe.log("voice ask", e);
+        }
+    }
+
+    /** Opens the TV's speech recognizer; false when it has none (or it can't open). */
+    boolean startVoice(String language) {
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
                 .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
         try {
-            if (i.resolveActivity(activity.getPackageManager()) == null) return;
+            java.util.List<android.content.pm.ResolveInfo> found = activity.getPackageManager().queryIntentActivities(i, 0);
+            String[] pkgs = new String[found.size()];
+            for (int n = 0; n < pkgs.length; n++) pkgs[n] = found.get(n).activityInfo.packageName;
+            String pkg = VoiceFlag.recognizer(pkgs);   // the TV has two: no chooser
+            if (pkg == null) return false;
+            i.setPackage(pkg);
             activity.startActivityForResult(i, ExploreActivity.REQUEST_VOICE);
+            return true;
         } catch (ActivityNotFoundException | SecurityException e) {
             Safe.log("voice", e);
+            return false;
         }
     }
 
@@ -911,6 +933,11 @@ final class ExploreView extends ViewGroup implements Choreographer.FrameCallback
     void toast(String text) {
         overlay.toast(text);
         wake();
+    }
+
+    /** TalkBack reads it (nothing happens without a screen reader). */
+    void announce(String text) {
+        if (text != null && !text.isEmpty()) announceForAccessibility(text);
     }
 
     void showSheet(String title, String text) {

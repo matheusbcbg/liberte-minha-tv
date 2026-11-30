@@ -20,7 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The TMDB, Watchmode and OMDb key pages (SPEC3 §3.7, ported from SA:1564-1846): a one-time page for the phone (KeyPage)
+ * The TMDB, Watchmode, OMDb and Gemini key pages (SPEC3 §3.7, ported from SA:1564-1846): a one-time page for the phone (KeyPage)
  * behind a QR code on the left pane, the key typed with the remote in a text sheet, and removing a key given on the TV.
  *
  * One key screen at a time, as the legacy view: the state is static and touched only on the main thread. KeyPage's
@@ -32,7 +32,7 @@ final class SetKeys {
 
     // The live screen's state (SA:192-199).
     private static KeyPage keyPage;
-    private static int keyKind = KeyPage.TMDB;   // whose key the screen is (KeyPage.TMDB, WATCHMODE or OMDB)
+    private static int keyKind = KeyPage.TMDB;   // whose key the screen is (KeyPage.TMDB, WATCHMODE, OMDB or GEMINI)
     private static Bitmap keyQr;
     private static boolean keyChecking, noNetwork, newShown;
     private static String status;           // k.status's text, or null
@@ -56,7 +56,7 @@ final class SetKeys {
         Context c = h.context();
         host = h;
         String purpose = purpose(kind);
-        SetPage p = new SetPage(kind == KeyPage.OMDB ? "keys.omdb" : kind == KeyPage.WATCHMODE ? "keys.watchmode" : "keys.tmdb",
+        SetPage p = new SetPage(kind == KeyPage.GEMINI ? "keys.gemini" : kind == KeyPage.OMDB ? "keys.omdb" : kind == KeyPage.WATCHMODE ? "keys.watchmode" : "keys.tmdb",
                 title(kind), "key");
         p.about = purpose;
         panel = new Panel(c, purpose);
@@ -103,17 +103,23 @@ final class SetKeys {
     }
 
     private static String title(int kind) {
-        return kind == KeyPage.OMDB ? Ui.tr("OMDb key") : kind == KeyPage.WATCHMODE ? Ui.tr("Watchmode key") : Ui.tr("TMDB key");
+        return kind == KeyPage.GEMINI ? Ui.tr("Gemini key") : kind == KeyPage.OMDB ? Ui.tr("OMDb key") : kind == KeyPage.WATCHMODE ? Ui.tr("Watchmode key") : Ui.tr("TMDB key");
     }
 
     private static String purpose(int kind) {
-        return kind == KeyPage.OMDB ? Ui.tr("The key shows the IMDb score and the Rotten Tomatoes Tomatometer on a title's page.")
+        return kind == KeyPage.GEMINI ? Ui.tr("The key lets the remote's mic ask Gemini on this app's screens: titles, apps and short answers.")
+                + " " + Ui.tr("On Gemini's free tier, Google may use what you ask to improve its products.")
+                : kind == KeyPage.OMDB ? Ui.tr("The key shows the IMDb score and the Rotten Tomatoes Tomatometer on a title's page.")
                 : kind == KeyPage.WATCHMODE ? Ui.tr("The key makes a pick open the title's page in its app, where the app allows it.")
                 : Ui.tr("The key brings the picks: what's trending on your streaming apps, with their photos on the screensaver.");
     }
 
     /** Today's three steps (SA:1574-1583), one per row. */
     private static String[] steps(int kind) {
+        if (kind == KeyPage.GEMINI) return new String[] {
+                Ui.tr("Open aistudio.google.com/apikey and sign in with your Google account."),
+                Ui.tr("Choose Create API key and copy the key."),
+                Ui.tr("Scan this code with your phone and paste the key there.")};
         if (kind == KeyPage.OMDB) return new String[] {
                 Ui.tr("Create a free key at omdbapi.com (choose FREE)."),
                 Ui.tr("Open the link OMDb e-mails you to activate the key."),
@@ -130,7 +136,7 @@ final class SetKeys {
 
     /** The key given on the TV (not one built in from config.properties): only that one can be removed here. */
     private static String given(int kind) {
-        return kind == KeyPage.OMDB ? Prefs.omdbKey() : kind == KeyPage.WATCHMODE ? Prefs.watchmodeKey() : Prefs.tmdbKey();
+        return kind == KeyPage.GEMINI ? Prefs.geminiKey() : kind == KeyPage.OMDB ? Prefs.omdbKey() : kind == KeyPage.WATCHMODE ? Prefs.watchmodeKey() : Prefs.tmdbKey();
     }
 
     // MARK: - The phone's page (SA:1602-1634)
@@ -247,13 +253,14 @@ final class SetKeys {
     }
 
     private static String checkingText(int kind) {
-        return kind == KeyPage.OMDB ? Ui.tr("Checking the key with OMDb…")
+        return kind == KeyPage.GEMINI ? Ui.tr("Checking the key with Gemini…")
+                : kind == KeyPage.OMDB ? Ui.tr("Checking the key with OMDb…")
                 : kind == KeyPage.WATCHMODE ? Ui.tr("Checking the key with Watchmode…") : Ui.tr("Checking the key with TMDB…");
     }
 
     /** Off the UI thread: checks and saves a key of this kind. Null when it's saved, else why not. */
     private static String save(SetHost h, int kind, String pasted) {
-        return kind == KeyPage.OMDB ? saveOmdbKey(h, pasted)
+        return kind == KeyPage.GEMINI ? saveGeminiKey(h, pasted) : kind == KeyPage.OMDB ? saveOmdbKey(h, pasted)
                 : kind == KeyPage.WATCHMODE ? saveWatchmodeKey(h, pasted) : saveKey(h, pasted);
     }
 
@@ -302,6 +309,21 @@ final class SetKeys {
             why = Ui.tr("That didn't work.");
         }
         keyChecked(h, why, KeyPage.OMDB, Ui.tr("Saved. Titles show their IMDb and Rotten Tomatoes scores."));
+        return why;
+    }
+
+    /** As saveKey, for the Gemini key. */
+    private static String saveGeminiKey(SetHost h, String pasted) {
+        String why;
+        try {
+            String key = Recs.cleanGeminiKey(pasted);
+            why = key.isEmpty() ? Ui.tr("That doesn't look like a Gemini key.") : Recs.checkGeminiKey(key);
+            if (why == null) Prefs.setGeminiKey(key);
+        } catch (Throwable t) {
+            Safe.log("settings-key", t);
+            why = Ui.tr("That didn't work.");
+        }
+        keyChecked(h, why, KeyPage.GEMINI, Ui.tr("Saved. The remote's mic asks Gemini on this app's screens."));
         return why;
     }
 
@@ -366,13 +388,16 @@ final class SetKeys {
     /** Asks (Cancel focused: one stray OK keeps it), then forgets the key given on the TV. */
     private static void askRemove(SetHost h, int kind) {
         List<String> body = new ArrayList<>();
-        body.add(kind == KeyPage.OMDB ? Ui.tr("Titles show only TMDB's score again.")
+        body.add(kind == KeyPage.GEMINI ? Ui.tr("The mic searches titles only again.")
+                : kind == KeyPage.OMDB ? Ui.tr("Titles show only TMDB's score again.")
                 : kind == KeyPage.WATCHMODE ? Ui.tr("Picks open the app's home page again.")
                 : Ui.tr("The picks stop until a new key is added."));
-        h.confirm(kind == KeyPage.OMDB ? Ui.tr("Remove the OMDb key?")
+        h.confirm(kind == KeyPage.GEMINI ? Ui.tr("Remove the Gemini key?")
+                        : kind == KeyPage.OMDB ? Ui.tr("Remove the OMDb key?")
                         : kind == KeyPage.WATCHMODE ? Ui.tr("Remove the Watchmode key?") : Ui.tr("Remove the TMDB key?"), body,
                 Ui.tr("Remove"), true, false, () -> {
-                    if (kind == KeyPage.OMDB) Prefs.setOmdbKey("");
+                    if (kind == KeyPage.GEMINI) Prefs.setGeminiKey("");
+                    else if (kind == KeyPage.OMDB) Prefs.setOmdbKey("");
                     else if (kind == KeyPage.WATCHMODE) Prefs.setWatchmodeKey("");
                     else Prefs.setTmdbKey("");
                     if (keyKind == kind) status = null;   // the rows say it

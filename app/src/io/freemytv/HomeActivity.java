@@ -158,6 +158,7 @@ public class HomeActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        RemoteKeys.voiceTarget(this, VoiceFlag.HOME_FILE, true);   // the remote's mic opens our voice search while we're in front
         // TCL's Android 11 records the home activity as translucent (occludesParent=false) whatever its theme says:
         // Android then keeps the app just left visible, and home tasks are layered under all others, so that app stays
         // on screen over ours. Opaque again on every resume (setTranslucent is public from Android 11).
@@ -182,6 +183,7 @@ public class HomeActivity extends Activity {
 
     @Override protected void onPause() {
         resumed = false;
+        RemoteKeys.voiceTarget(this, VoiceFlag.HOME_FILE, false);
         if (start != null) {
             try {
                 start.pause();
@@ -268,6 +270,18 @@ public class HomeActivity extends Activity {
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         keyPressed = true;
         if (RemoteKeys.onKey(this, event)) return true;
+        if (VoiceFlag.voiceKey(event.getKeyCode())) {
+            // The mic or Search key that reached our window (no key service took it): Explore's voice search, with
+            // Gemini when a key is set, never the system's search, which is off with Google TV's home app.
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                try {
+                    startActivity(new Intent(this, ExploreActivity.class).putExtra(ExploreActivity.EXTRA_ASK, true));
+                } catch (android.content.ActivityNotFoundException | SecurityException e) {
+                    Safe.log("voice key", e);
+                }
+            }
+            return true;
+        }
         if (start != null) {
             try {
                 if (start.onKey(event)) return true;
