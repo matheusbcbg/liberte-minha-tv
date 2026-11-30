@@ -14,6 +14,9 @@ OUT="${SETTINGS_TEST_OUT:-out/settings-tests}"
 mkdir -p "$OUT"
 "${JAVA_HOME:+$JAVA_HOME/bin/}javac" -encoding UTF-8 -d "$OUT" "$src/SetLayout.java" tests/SetLayoutTest.java
 "${JAVA_HOME:+$JAVA_HOME/bin/}java" -cp "$OUT" io.freemytv.SetLayoutTest
+# SetFaults' rule (FaultRules, pure): a process killed by an update isn't a crash.
+"${JAVA_HOME:+$JAVA_HOME/bin/}javac" -encoding UTF-8 -d "$OUT" "$src/FaultRules.java" tests/FaultRulesTest.java
+"${JAVA_HOME:+$JAVA_HOME/bin/}java" -cp "$OUT" io.freemytv.FaultRulesTest
 
 # 2. Every setting, capability and page of the classic view has its place in the new one.
 python3 tools/settings_coverage.py

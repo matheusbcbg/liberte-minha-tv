@@ -420,7 +420,7 @@ public class SettingsActivity extends Activity {
      * the watchdog at most one of its three crashes.
      */
     private static final class SetFaults {
-        private static final long DAY_MS = 24 * 60 * 60_000L, CRASH_MS = 10 * 60_000L;
+        private static final long DAY_MS = 24 * 60 * 60_000L;
         private static final int MAX_BYTES = 4096, KEPT = 40;
 
         private SetFaults() {}
@@ -494,7 +494,15 @@ public class SettingsActivity extends Activity {
             if (pid == android.os.Process.myPid()) return false;   // this process's own (the activity made again)
             //noinspection ResultOfMethodCallIgnored
             mark.delete();
-            return Math.abs(now - at) < CRASH_MS;
+            return FaultRules.crashed(at, now, updatedAt(c));   // an install that killed the screen isn't a crash
+        }
+
+        private static long updatedAt(Context c) {
+            try {
+                return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).lastUpdateTime;
+            } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+                return 0;
+            }
         }
 
         private static int version(Context c) {
