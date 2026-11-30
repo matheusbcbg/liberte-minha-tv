@@ -22,12 +22,23 @@ final class Ratings {
     final int imdb;        // tenths (78 = 7.8), or -1
     final int tomatometer; // 0 to 100, or -1
     final String rtUrl;    // RT's page or its search, or null
+    final int season;      // a series' Tomatometer is this season's (RT gives the series none), or 0
 
     Ratings(String imdbId, int imdb, int tomatometer, String rtUrl) {
+        this(imdbId, imdb, tomatometer, rtUrl, 0);
+    }
+
+    Ratings(String imdbId, int imdb, int tomatometer, String rtUrl, int season) {
         this.imdbId = imdbId;
         this.imdb = imdb;
         this.tomatometer = tomatometer;
         this.rtUrl = rtUrl;
+        this.season = tomatometer >= 0 && season > 0 ? season : 0;
+    }
+
+    /** How long a lookup is kept: 7 days, or 2 when a score was missing (a film out this week gets one soon). */
+    static long keepFor(boolean missing) {
+        return (missing ? 2L : 7L) * 24 * 3600_000L;
     }
 
     boolean any() { return imdb > 0 || tomatometer >= 0; }
@@ -137,8 +148,8 @@ final class Ratings {
         }
         if (wanted.isEmpty()) return null;
         String type = tv ? "tvSeries" : "movie";
-        RtHit best = null, byCast = null;
-        int bestOff = Integer.MAX_VALUE, atBest = 0, found = 0, rows = 0, castMost = 0, castTies = 0;
+        RtHit best = null, byCast = null, otherName = null;
+        int bestOff = Integer.MAX_VALUE, atBest = 0, found = 0, rows = 0, castMost = 0, castTies = 0, otherNames = 0;
         Matcher s = SECTION.matcher(html);
         while (s.find()) {
             if (!type.equals(attrs(s.group(1)).get("type"))) continue;
@@ -146,11 +157,20 @@ final class Ratings {
             while (r.find()) {
                 rows++;
                 Matcher a = NAME.matcher(r.group(2));
-                if (!a.find() || !wanted.contains(plain(a.group(2)))) continue;
+                if (!a.find()) continue;
                 String url = attrs(a.group(1)).get("href");
                 if (url == null || !RT_PAGE.matcher(url).matches() || !url.contains(tv ? "/tv/" : "/m/")) continue;
                 Map<String, String> at = attrs(r.group(1));
                 int y = number(at.get(tv ? "startyear" : "releaseyear"));
+                if (!wanted.contains(plain(a.group(2)))) {
+                    // Another name (RT calls Kalki 2898 AD "KALKI"): the same year and two of the same cast.
+                    if (year > 0 && y == year && shared(at.get("cast"), people) >= 2) {
+                        int score = number(at.get("tomatometerscore"));
+                        otherName = new RtHit(url, score <= 100 ? score : -1);
+                        otherNames++;
+                    }
+                    continue;
+                }
                 int off = year > 0 ? (y > 0 ? Math.abs(y - year) : Integer.MAX_VALUE) : 0;
                 if (off > 1) continue;
                 found++;
@@ -177,6 +197,7 @@ final class Ratings {
             }
         }
         if (atBest > 1) best = castTies == 1 ? byCast : null;
+        if (found == 0 && otherNames == 1) return otherName;
         if (best == null) return null;
         if (year <= 0) return found == 1 || atBest > 1 ? best : null;
         return bestOff > 0 && rows >= RT_LIST ? null : best;
@@ -188,6 +209,29 @@ final class Ratings {
         int n = 0;
         for (String name : rtCast.split(",")) if (people.contains(plain(name))) n++;
         return n;
+    }
+
+    private static final Pattern SEASON_TILE = Pattern.compile(
+            "<tile-season\\b[^>]*href=\"/tv/[A-Za-z0-9_-]+/s(\\d{1,3})\"[^>]*>(.*?)</tile-season>", Pattern.DOTALL);
+    private static final Pattern SEASON_SCORE = Pattern.compile("slot=\"critics-score\"[^>]*>\\s*(\\d{1,3})%\\s*<");
+
+    /** A series page's latest season with a Tomatometer: {season, score}, or null (RT gives the series none). */
+    static int[] rtSeason(String html) {
+        if (html == null) return null;
+        int[] best = null;
+        Matcher t = SEASON_TILE.matcher(html);
+        while (t.find()) {
+            Matcher m = SEASON_SCORE.matcher(t.group(2));
+            if (!m.find()) continue;
+            int season = Integer.parseInt(t.group(1)), score = Integer.parseInt(m.group(1));
+            if (season < 1 || score > 100) continue;
+            if (best == null || season > best[0]) best = new int[] {season, score};
+        }
+        return best;
+    }
+
+    static boolean seriesPage(String url) {
+        return url != null && RT_PAGE.matcher(url).matches() && url.startsWith("https://" + RT_HOST + "/tv/");
     }
 
     /** A name RT's search can find: it has Latin letters (a name in Hangul or kana gets an empty page). */

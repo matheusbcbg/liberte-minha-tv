@@ -56,6 +56,8 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
     private Tmdb.Ticket searchTicket, trendTicket;
     private final ArrayList<String> recent = new ArrayList<>();
     private boolean built, recentLoaded;
+    private boolean pickOne;   // a spoken or linked search: its one sure result opens by itself (TitleMatch.voicePick)
+    private boolean fromLink;  // that search came from a link: not kept in Recent, and Back on the title leaves Explore
     private final Runnable debounce = ExploreView.guard(host, "search", this::search);
     private final RectF rect = new RectF();
 
@@ -155,6 +157,7 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
     }
 
     private void queryChanged() {
+        pickOne = false;
         keyboard.queryChanged();
         host.handler().removeCallbacks(debounce);
         if (query.trim().length() < 2) {
@@ -166,7 +169,10 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
 
     private void search() {
         final String q = query.trim();
-        if (q.length() < 2 || !Tmdb.hasKey()) return;
+        if (q.length() < 2 || !Tmdb.hasKey()) {
+            pickOne = false;
+            return;
+        }
         if (searchTicket != null) searchTicket.cancel();
         final int gen = ++searchGen;
         results.set(new Card[0], 0);
@@ -188,6 +194,7 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
 
     private void deliver(String q, ExploreModel.Page value, int status, int page) {
         if (value == null || value.items == null) {
+            if (page == 1) pickOne = false;   // a failed spoken search mustn't open a later one by itself
             if (page == 1) {
                 results.state = status == Tmdb.OK ? Row.READY : Row.FAILED;
                 if (status == Tmdb.OFFLINE) host.toast(Ui.tr("No connection. Showing what was saved."));
@@ -203,6 +210,12 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
         }
         ExploreModel.Title[] sorted = titles.toArray(new ExploreModel.Title[0]);
         Arrays.sort(sorted, (a, b) -> Float.compare(b.popularity, a.popularity));
+        if (page == 1 && pickOne) {
+            pickOne = false;   // once: a fresh copy after the cached one doesn't open it again
+            ExploreModel.Title sure = sure(q, sorted);
+            if (sure != null) open(sure);
+            else if (TitleMatch.withoutYear(q) != null) searchWithoutYear(q);
+        }
         Card[] cards = new Card[sorted.length];
         for (int i = 0; i < sorted.length; i++) cards[i] = BrowsePage.titleCard(sorted[i], Catalog.POSTER, 0, false);
         if (page == 1) results.set(cards, cards.length);
@@ -235,6 +248,45 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
         stack.rowChanged(people);
     }
 
+    /** A spoken search's title: its page, kept in Recent unless a link asked for it. */
+    private void open(ExploreModel.Title sure) {
+        if (!host.isCurrent(this)) return;
+        if (!fromLink) remember();
+        host.push(new DetailPage(host, sure.kind, sure.id, fromLink).withTitle(sure));
+    }
+
+    /** "Duna 1984" finds nothing by that text: the name alone, the title of that year if it's clearly one. */
+    private void searchWithoutYear(String q) {
+        final String name = TitleMatch.withoutYear(q);
+        final int gen = searchGen;
+        final boolean[] opened = {false};   // a cached answer, then a fresh one: opens once
+        tmdb.search(name, 1, (value, status, fresh) -> {
+            if (opened[0] || gen != searchGen || !q.equals(query.trim()) || value == null || value.items == null) return;
+            ArrayList<ExploreModel.Title> titles = new ArrayList<>();
+            for (ExploreModel.Title t : value.items) if (t != null && t.kind != ExploreModel.PERSON) titles.add(t);
+            ExploreModel.Title sure = sure(q, titles.toArray(new ExploreModel.Title[0]));
+            if (sure != null) {
+                opened[0] = true;
+                open(sure);
+            }
+        });
+    }
+
+    /** The result a spoken search clearly meant, or null (TitleMatch.voicePick). */
+    private static ExploreModel.Title sure(String q, ExploreModel.Title[] titles) {
+        String[] names = new String[titles.length], originals = new String[titles.length];
+        int[] years = new int[titles.length];
+        float[] popularity = new float[titles.length];
+        for (int i = 0; i < titles.length; i++) {
+            names[i] = titles[i].title;
+            originals[i] = titles[i].original;
+            years[i] = titles[i].year;
+            popularity[i] = titles[i].popularity;
+        }
+        int at = TitleMatch.voicePick(q, names, originals, years, popularity);
+        return at >= 0 && titles[at].id > 0 ? titles[at] : null;
+    }
+
     private void noResults(String q) {
         note.set(Ui.trf("No results for “{query}”", "query", q));
         stack.setGeometry(744 * k, 190 * k, 190 * k, 116 * k);
@@ -262,14 +314,27 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
         queryChanged();
     }
 
+    /** A spoken search: the results, or the one title that is clearly it. */
     void voiceResult(String text) {
+        spoken(text, false);
+    }
+
+    /** A link's search (ExploreView.searchFor): as a spoken one, but not kept in Recent. */
+    void linkResult(String text) {
+        spoken(text, true);
+    }
+
+    private void spoken(String text, boolean link) {
         if (text == null) return;
+        fromLink = link;
+        build();
         String t = text.trim();
         if (t.length() > MAX_QUERY) t = t.substring(0, MAX_QUERY);
         query = t;
         keyboard.queryChanged();
         host.handler().removeCallbacks(debounce);
-        if (query.length() >= 2) search();
+        pickOne = query.length() >= 2;
+        if (pickOne) search();
         else showIdle();
         host.wake();
     }
@@ -341,6 +406,7 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
         switch (c.type) {
             case Card.CHIP:
                 host.click().open();
+                pickOne = false;
                 query = c.title == null ? "" : c.title;
                 keyboard.queryChanged();
                 host.handler().removeCallbacks(debounce);

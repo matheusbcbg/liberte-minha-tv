@@ -444,6 +444,14 @@ entries; its system pieces are in `PROTECTED`. USB debugging opens ADB on 5555 t
   home app on is no way around it there: its Home priority wins over ours. `tools/test-remote.sh` (run by
   `tools/check.sh`) checks which TVs and keys match.
   `adb shell input keyevent` doesn't test any of these: injected keys skip the accessibility key filter.
+- Explore's only way in from outside is `TitleLinkActivity` (exported, no window): `freemytv://title/<movie|tv>/<id>`
+  opens a title's page, `freemytv://search?q=<words>` and `android.intent.action.SEARCH` search, and `Links` lets
+  only those exact forms through (ExploreActivity stays unexported and checks its extras again). A spoken search, or
+  a link's, opens the title by itself when one result is clearly it (`TitleMatch.voicePick`); a link's isn't kept in
+  Recent. Gemini on Google TV can't be pointed at it: Google hands its answers only to partner apps (issue #1).
+  `adb shell am start -a android.intent.action.VIEW -d freemytv://title/movie/603` tests a title page on the TV.
+- A title's IMDb score comes from OMDb, which lags behind IMDb on new releases (a miss is asked again after 2 days).
+  RT gives many long series no overall Tomatometer: the button then shows the latest season that has one ("68% T1").
 - Recent Apps (`RecentApps`, over a 96×54 `ScreenBlur` copy of the window) is off by default: *Home Settings* →
   *Recent Apps* (`Prefs.recents()`: `off`, `drawer`, `home`) adds the drawer shortcut and the app-switch key, and `home`
   also two Home presses within 700 ms (`HomeActivity.onNewIntent`; not offered on Xiaomi TVs, whose remote sends one

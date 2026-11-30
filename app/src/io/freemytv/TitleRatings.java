@@ -36,7 +36,9 @@ import java.util.concurrent.ConcurrentHashMap;
 final class TitleRatings {
     private static final String FILE = "explore-ratings.json";
     private static final String HOST = "www.omdbapi.com";
-    private static final long TTL = 7L * 24 * 3600_000L;
+    private static final long TTL = Ratings.keepFor(false);
+    /** The file's rules: from 3, RT's search also matches by cast and reads a series' seasons, so older misses go again. */
+    private static final int VERSION = 3;
     private static final int MAX_TITLES = 800, MAX_CALLS = 300;
     private static final long BACKOFF = 10 * 60_000L;
 
@@ -88,8 +90,10 @@ final class TitleRatings {
             this.en = en;
         }
 
+        /** Kept 7 days, or 2 when a score asked for was missing (Ratings.keepFor). */
         boolean fresh(long now) {
-            return now - at < TTL && now >= at;
+            boolean missing = (omdb && (r == null || r.imdb <= 0)) || (rt && (r == null || r.tomatometer < 0));
+            return now - at < Ratings.keepFor(missing) && now >= at;
         }
     }
 
@@ -185,6 +189,7 @@ final class TitleRatings {
         int imdb = known != null && known.omdb && known.r != null ? known.r.imdb : -1;
         int tomato = known != null && known.rt && known.r != null ? known.r.tomatometer : -1;
         String rtUrl = known != null && known.rt && known.r != null ? known.r.rtUrl : null;
+        int season = known != null && known.rt && known.r != null ? known.r.season : 0;
         String en = known != null ? known.en : null;
         boolean rtNeeded = rtWanted(known);
         // Kept by 2.0.3 without OMDb's English title: asked again, once, for RT's search (Parasite, City of God).
@@ -217,11 +222,20 @@ final class TitleRatings {
         if (!rtDone && rtNeeded) {
             try {
                 Ratings.RtHit hit = searchRt(tv, year, title, original, en, cast);
-                rtDone = true;
                 if (hit != null) {
                     tomato = hit.score;
                     rtUrl = hit.url;
+                    season = 0;
+                    if (tv && hit.score < 0 && Ratings.seriesPage(hit.url)) {
+                        // No Tomatometer for the series as a whole (The Rookie): its latest season that has one.
+                        int[] s = Ratings.rtSeason(call(Ratings.RT_HOST, hit.url.substring(("https://" + Ratings.RT_HOST).length()), true));
+                        if (s != null) {
+                            season = s[0];
+                            tomato = s[1];
+                        }
+                    }
                 }
+                rtDone = true;
             } catch (IOException | RuntimeException e) {
                 rtRetryAt = SystemClock.elapsedRealtime() + BACKOFF;
                 Safe.log("rt", e);
@@ -231,7 +245,7 @@ final class TitleRatings {
             write();   // a refusal, at most
             return;
         }
-        Ratings r = new Ratings(imdbId, imdb, tomato, rtUrl);
+        Ratings r = new Ratings(imdbId, imdb, tomato, rtUrl, season);
         store(imdbId, new Entry(System.currentTimeMillis(), r.any() || rtUrl != null ? r : null, omdbDone, rtDone, en));
     }
 
@@ -353,20 +367,24 @@ final class TitleRatings {
             calls = o.optInt("calls", 0);
             rtCalls = o.optInt("rtCalls", 0);
             JSONObject titles = o.optJSONObject("titles");
+            boolean older = o.optInt("v", 0) < VERSION;
             long now = System.currentTimeMillis();
             for (Iterator<String> i = titles == null ? null : titles.keys(); i != null && i.hasNext(); ) {
                 String id = i.next();
                 JSONObject t = titles.optJSONObject(id);
                 if (t == null || !Ratings.imdbTitleId(id)) continue;
                 long at = t.optLong("at");
-                if (now - at > TTL || now < at) continue;
+                if (now - at > TTL || now < at) continue;   // 7 days at most; fresh() drops a miss after 2
                 int imdb = t.optInt("i", -1), rt = t.optInt("rt", -1);
                 String u = t.optString("u", "");
                 String rtUrl = u.startsWith("https://" + Ratings.RT_HOST + "/") ? u : null;
-                Ratings r = new Ratings(id, imdb >= 1 && imdb <= 100 ? imdb : -1, rt >= 0 && rt <= 100 ? rt : -1, rtUrl);
+                int se = t.optInt("se", 0);
+                Ratings r = new Ratings(id, imdb >= 1 && imdb <= 100 ? imdb : -1, rt >= 0 && rt <= 100 ? rt : -1, rtUrl,
+                        se > 0 && se < 1000 ? se : 0);
                 if (!r.any() && rtUrl == null) r = null;
                 // Kept by 2.0.3 (no "o"): OMDb only, so RT is settled only where OMDb had its score.
                 boolean omdb = t.optBoolean("o", true), rtKnown = t.has("s") ? t.optBoolean("s") : r != null && r.tomatometer >= 0;
+                if (older && (r == null || r.tomatometer < 0)) rtKnown = false;   // searched by older rules: again
                 String en = t.has("n") ? t.optString("n", "") : null;
                 entries.put(id, new Entry(at, r, omdb, rtKnown, en));
             }
@@ -384,6 +402,7 @@ final class TitleRatings {
                     o.put("day", day);
                     o.put("calls", calls);
                     o.put("rtCalls", rtCalls);
+                    o.put("v", VERSION);
                 }
                 o.put("refused", refused);
                 o.put("refusedAt", refusedAt);
@@ -401,6 +420,7 @@ final class TitleRatings {
                         t.put("i", e.r.imdb);
                         t.put("rt", e.r.tomatometer);
                         if (e.r.rtUrl != null) t.put("u", e.r.rtUrl);
+                        if (e.r.season > 0) t.put("se", e.r.season);
                     }
                     titles.put(id, t);
                 }

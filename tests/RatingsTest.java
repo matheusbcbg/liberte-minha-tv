@@ -23,6 +23,10 @@ public final class RatingsTest {
                 + "</search-page-media-row>\n";
     }
 
+    private static long TitleRatings_ttl(boolean missing) {
+        return Ratings.keepFor(missing);
+    }
+
     public static void main(String[] args) {
         // IMDb's score, as OMDb sends it ("7.8", "N/A").
         check(Ratings.imdbScore("7.8") == 78, "7.8 is 78 tenths");
@@ -128,6 +132,35 @@ public final class RatingsTest {
         // Searching by a name in another script finds nothing on RT: it's skipped.
         check(Ratings.latin("Parasite") && Ratings.latin("Amélie") && Ratings.latin("Cidade de Deus"), "latin names");
         check(!Ratings.latin("기생충") && !Ratings.latin("オッペンハイマー") && !Ratings.latin("") && !Ratings.latin(null), "other scripts");
+        // A name RT writes otherwise (Kalki 2898 AD is "KALKI"): the one of that year sharing two of its cast.
+        String kalki = section("movie",
+                row("release-year=\"2024\" tomatometer-score=\"76\" cast=\"Prabhas,Amitabh Bachchan,Deepika Padukone\"",
+                        "https://www.rottentomatoes.com/m/kalki_2898_ad", "KALKI")
+                + row("release-year=\"2024\" tomatometer-score=\"50\" cast=\"Someone Else,Amitabh Bachchan\"",
+                        "https://www.rottentomatoes.com/m/other_2024", "Other"));
+        String[] kalkiCast = {"Prabhas", "Amitabh Bachchan", "Kamal Haasan", "Deepika Padukone"};
+        hit = Ratings.rtFind(kalki, false, 2024, kalkiCast, new String[] {"Kalki 2898 A.D", "Kalki 2898-AD"});
+        check(hit != null && hit.score == 76 && hit.url.endsWith("/m/kalki_2898_ad"), "another name, its year and cast");
+        check(Ratings.rtFind(kalki, false, 2024, new String[] {"Amitabh Bachchan"}, new String[] {"Kalki 2898 A.D"}) == null, "one shared name isn't enough");
+        check(Ratings.rtFind(kalki, false, 2022, kalkiCast, new String[] {"Kalki 2898 A.D"}) == null, "another name needs the exact year");
+        check(Ratings.rtFind(kalki, true, 2024, kalkiCast, new String[] {"Kalki 2898 A.D"}) == null, "and the right list");
+
+        // A series RT gives no overall Tomatometer (The Rookie): its latest season with one, from the series page.
+        String seasons = "<tile-season slot=\"tile\" href=\"/tv/the_rookie/s09\" skeleton=\"panel\"><rt-text slot=\"critics-score\" size=\"0.75\" context=\"label\"></rt-text></tile-season>"
+                + "<tile-season slot=\"tile\" href=\"/tv/the_rookie/s02\" skeleton=\"panel\"><rt-text slot=\"critics-score\" size=\"0.75\" context=\"label\"></rt-text></tile-season>"
+                + "<tile-season slot=\"tile\" href=\"/tv/the_rookie/s01\" skeleton=\"panel\"><rt-text slot=\"critics-score\" size=\"0.75\" context=\"label\">68%</rt-text></tile-season>";
+        int[] season = Ratings.rtSeason(seasons);
+        check(season != null && season[0] == 1 && season[1] == 68, "season 1, 68%");
+        String two = seasons.replace("/s02\" skeleton=\"panel\"><rt-text slot=\"critics-score\" size=\"0.75\" context=\"label\"></rt-text>",
+                "/s02\" skeleton=\"panel\"><rt-text slot=\"critics-score\" size=\"0.75\" context=\"label\">90%</rt-text>");
+        season = Ratings.rtSeason(two);
+        check(season != null && season[0] == 2 && season[1] == 90, "the latest season with a score");
+        check(Ratings.rtSeason(seasons.replace("68%", "")) == null && Ratings.rtSeason(null) == null, "no season has one");
+        check(Ratings.rtSeason(seasons.replace("68%", "680%")) == null, "out of range");
+        check(Ratings.seriesPage("https://www.rottentomatoes.com/tv/the_rookie") && !Ratings.seriesPage("https://www.rottentomatoes.com/m/x"), "a series page");
+
+        // A score that's missing may come soon (a film out this week): asked again after 2 days, not 7.
+        check(TitleRatings_ttl(true) < TitleRatings_ttl(false), "missing scores expire sooner");
         System.out.println("Ratings: " + assertions + " assertions passed");
     }
 }

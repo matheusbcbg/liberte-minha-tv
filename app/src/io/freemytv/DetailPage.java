@@ -298,10 +298,13 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
         rt.type = B_RT;
         rt.site = "Rotten Tomatoes";
         rt.url = rtUrl;
-        rt.score = r != null && r.tomatometer >= 0 ? r.tomatometer + "%" : null;
+        rt.score = r != null && r.tomatometer >= 0 ? (r.season > 0 ? Ui.trf("season score|{score} S{n}", "score", r.tomatometer + "%", "n", r.season)
+                : r.tomatometer + "%") : null;
         rt.fresh = r == null || r.tomatometer < 0 || Ratings.fresh(r.tomatometer);
         rt.named = true;
-        rt.label = rt.score != null ? Ui.trf("Rotten Tomatoes critics: {score}. Opens Rotten Tomatoes.", "score", rt.score) : Ui.tr("Open on Rotten Tomatoes");
+        rt.label = rt.score == null ? Ui.tr("Open on Rotten Tomatoes")
+                : r.season > 0 ? Ui.trf("Rotten Tomatoes critics, season {n}: {score}. Opens Rotten Tomatoes.", "n", r.season, "score", r.tomatometer + "%")
+                : Ui.trf("Rotten Tomatoes critics: {score}. Opens Rotten Tomatoes.", "score", rt.score);
         rt.w = rtWidth(rt, p);
         buttons.add(rt);
         float room = 1824 * k - header.buttonsLeft();

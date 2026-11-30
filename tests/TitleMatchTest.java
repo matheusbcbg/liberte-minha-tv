@@ -42,6 +42,38 @@ public final class TitleMatchTest {
         check(TitleMatch.accept("Rick & Morty", 0, "Rick and Morty", "Rick and Morty", 2013, 300, true), "& reads as and");
         check(TitleMatch.queries("Rick & Morty").contains("Rick and Morty"), "queries: & as and " + TitleMatch.queries("Rick & Morty"));
         check(!TitleMatch.accept("Rick & Morty", 0, "Rick", null, 2013, 300, false), "core still needs every other word");
+        // A spoken search opens the title straight away only when one result is clearly it.
+        String[] t = {"Duna", "Duna: Parte Dois", "Duna", "Dune: The Sisterhood"};
+        String[] o = {"Dune", "Dune: Part Two", "Dune", "Dune: Prophecy"};
+        int[] y = {2021, 2024, 1984, 2024};
+        float[] p = {90, 120, 20, 40};
+        check(TitleMatch.voicePick("duna", t, o, y, p) == 0, "two Dunas: the far more popular one");
+        check(TitleMatch.voicePick("Duna 1984", t, o, y, p) == 2, "a year said picks that one");
+        check(TitleMatch.voicePick("Dune 2021", t, o, y, p) == 0, "by the original name and year");
+        check(TitleMatch.voicePick("duna parte dois", t, o, y, p) == 1, "the whole name");
+        check(TitleMatch.voicePick("Duna 2", t, o, y, p) == -1, "not a name of any: the list");
+        check(TitleMatch.voicePick("duna 1990", t, o, y, p) == -1, "no Duna of that year: the list");
+        check(TitleMatch.voicePick("Coringa", new String[] {"Coringa", "Coringa"}, new String[] {"Joker", "Joker"},
+                new int[] {2019, 2010}, new float[] {50, 30}) == -1, "two of the name, neither far ahead: the list");
+        check(TitleMatch.voicePick("a odisseia", new String[] {"A Odisseia"}, new String[] {"The Odyssey"},
+                new int[] {2026}, new float[] {300}) == 0, "the only one");
+        check(TitleMatch.voicePick("", t, o, y, p) == -1 && TitleMatch.voicePick(null, t, o, y, p) == -1, "nothing said");
+        check(TitleMatch.voicePick("duna", new String[0], new String[0], new int[0], new float[0]) == -1, "no results");
+        check(TitleMatch.voicePick("1917", new String[] {"1917"}, new String[] {"1917"}, new int[] {2019}, new float[] {30}) == 0,
+                "a name that is a year");
+        // A name that ends in a year is a name first (Blade Runner 2049, Wonder Woman 1984).
+        check(TitleMatch.voicePick("Blade Runner 2049", new String[] {"Blade Runner 2049", "Blade Runner"},
+                new String[] {"Blade Runner 2049", "Blade Runner"}, new int[] {2017, 1982}, new float[] {50, 40}) == 0, "the whole name, a year in it");
+        check(TitleMatch.voicePick("Wonder Woman 1984", new String[] {"Mulher-Maravilha 1984", "Mulher-Maravilha"},
+                new String[] {"Wonder Woman 1984", "Wonder Woman"}, new int[] {2020, 2017}, new float[] {30, 60}) == 0, "by its original name");
+        check("duna".equals(TitleMatch.withoutYear("duna 1984")) && "blade runner".equals(TitleMatch.withoutYear("blade runner 2049"))
+                && TitleMatch.withoutYear("duna") == null && TitleMatch.withoutYear("1917") == null, "the name before a year");
+        // "a", "i", "e" are words of names, not "and": "Robot" isn't "I, Robot".
+        check(TitleMatch.voicePick("Robot", new String[] {"Eu, Robô", "Robot"}, new String[] {"I, Robot", "Robot"},
+                new int[] {2004, 2010}, new float[] {30, 5}) == 1, "Robot, not I, Robot");
+        check(TitleMatch.voicePick("A Freira", new String[] {"Freira"}, new String[] {"Nun"}, new int[] {2018}, new float[] {9}) == -1, "an article counts");
+        check(TitleMatch.voicePick("Rick e Morty", new String[] {"Rick and Morty"}, new String[] {"Rick and Morty"},
+                new int[] {2013}, new float[] {90}) == 0, "and said in another language");
         System.out.println("TitleMatch: " + assertions + " assertions passed");
     }
 }

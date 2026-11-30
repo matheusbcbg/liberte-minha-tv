@@ -771,9 +771,21 @@ final class ExploreView extends ViewGroup implements Choreographer.FrameCallback
         if (current != null) current.focusFromTop();
     }
 
+    /** A search from outside (TitleLinkActivity): Buscar with these words, opening the title when one is clearly it. */
+    void searchFor(String q) {
+        if (destroyed || q == null) return;
+        try {
+            openSearch();
+            ExplorePage s = roots[Catalog.SEARCH];
+            if (s instanceof SearchPage) ((SearchPage) s).linkResult(q);
+        } catch (RuntimeException e) {
+            Safe.log("search link", e);
+        }
+    }
+
     void startVoice(String language) {
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
                 .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
         try {

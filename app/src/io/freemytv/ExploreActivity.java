@@ -20,6 +20,8 @@ import java.util.regex.Pattern;
  */
 public final class ExploreActivity extends Activity {
     static final String EXTRA_TARGET = "io.freemytv.explore.TARGET";
+    /** Words to search for (from TitleLinkActivity), opening the title when one result is clearly it. */
+    static final String EXTRA_QUERY = "io.freemytv.explore.QUERY";
     static final int REQUEST_VOICE = 41, REQUEST_WATCH = 42;
     private static final Pattern TARGET = Pattern.compile("^(page:[a-z]{3,10}|(movie|tv)/\\d{1,9})$");
     /** Stopped this long, Explore closes itself (the next open starts fresh and small). */
@@ -42,6 +44,24 @@ public final class ExploreActivity extends Activity {
         Intent i = new Intent(c, ExploreActivity.class);
         if (target != null && TARGET.matcher(target).matches()) i.putExtra(EXTRA_TARGET, target);
         return i;
+    }
+
+    /** Buscar with these words (Links.query cleans them again on arrival). */
+    static Intent searchFor(Context c, String query) {
+        Intent i = new Intent(c, ExploreActivity.class);
+        String q = Links.query(query);
+        if (q != null) i.putExtra(EXTRA_QUERY, q);
+        return i;
+    }
+
+    /** The intent's words to search for, cleaned, or null. */
+    private static String query(Intent i) {
+        if (i == null) return null;
+        try {
+            return Links.query(i.getStringExtra(EXTRA_QUERY));
+        } catch (RuntimeException e) {   // a malformed extras bundle
+            return null;
+        }
     }
 
     /** The intent's target, validated again (an extra can come from anywhere that can start us). */
@@ -71,13 +91,19 @@ public final class ExploreActivity extends Activity {
                 return true;
             }
         });
-        if (savedInstanceState == null) view.route(target(getIntent()), false);
+        if (savedInstanceState == null) {
+            String q = query(getIntent());
+            if (q != null) view.searchFor(q);   // straight to Buscar: Início isn't built first
+            else view.route(target(getIntent()), false);
+        }
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        view.route(target(intent), true);
+        String q = query(intent);
+        if (q != null) view.searchFor(q);
+        else view.route(target(intent), true);
     }
 
     @Override protected void onStart() {
