@@ -319,7 +319,9 @@ entries; its system pieces are in `PROTECTED`. USB debugging opens ADB on 5555 t
 - Continue Watching gets `READ_TV_LISTINGS` with `pm grant` through the TV's own ADB only when picked in Home Settings;
   *Original* revokes it with `pm revoke`. Watch Next pictures load only from the TV (`content://`, `android.resource://`),
   never from the network. The app talks only to TMDB, Open-Meteo, Binance, Watchmode (with a `watchmode_key`), OMDb (with an `omdb_key`: a title's IMDb score and Tomatometer, by IMDb id, from
-  `TitleRatings`; the owner allowed it, 2026-11), your Plex
+  `TitleRatings`; the owner allowed it, 2026-11), Rotten Tomatoes' public search page (`TitleRatings`, only where OMDb
+  has no Tomatometer, as for every series: a title's name, read for its Tomatometer and page, matched by name, list and
+  year in `Ratings.rtFind`; the owner allowed it, 2026-11), your Plex
   server (with a `plex_url`), your Immich server (with `immich_server` and its key), Trakt (with a `trakt_client_id`,
   once the person signs in on the TV) and GitHub's releases (Updates), and Claro tv+'s public catalogue search
   (`ClaroCatalog`, clarotvmais.com.br: only a title's name, to tell Claro's included titles from its rentals and from

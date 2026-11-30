@@ -164,18 +164,20 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
         }
     }
 
-    /** OMDb, once per page with an IMDb id and a key (the IMDb and Rotten Tomatoes buttons get their scores). */
+    /** Once per page with an IMDb id: OMDb (with a key) and RT's search, for the IMDb and Rotten Tomatoes buttons' scores. */
     private void lookupRatings() {
         ExploreModel.Details d = details;
         if (ratingsAsked || d == null || d.imdbId == null) return;
         try {
-            if (!TitleRatings.on()) return;
             TitleRatings r = TitleRatings.get(context());
-            if (r.cached(d.imdbId) != null) return;
+            if (r == null || !r.wanted(d.imdbId)) return;
             ratingsAsked = true;
             final int gen = generation;
             ExploreModel.Title t = d.t;
-            r.lookup(d.imdbId, t == null ? null : t.title, t == null ? null : t.original, () -> {
+            String[] cast = new String[d.cast == null ? 0 : Math.min(10, d.cast.length)];
+            for (int i = 0; i < cast.length; i++) cast[i] = d.cast[i] == null ? null : d.cast[i].name;
+            r.lookup(d.imdbId, kind == ExploreModel.TV, t == null ? 0 : t.year,
+                    t == null ? null : t.title, t == null ? null : t.original, cast, () -> {
                 if (stale(gen) || details == null || r.cached(details.imdbId) == null) return;
                 Btn was = button >= 0 && button < buttons.size() ? buttons.get(button) : null;
                 makeButtons();
@@ -266,7 +268,7 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
     }
 
     /**
-     * The IMDb and Rotten Tomatoes buttons, last: their scores when OMDb gave them, else just the sites. When the row
+     * The IMDb and Rotten Tomatoes buttons, last: their scores when known (OMDb, RT's search), else just the sites. When the row
      * would run off the screen, Rotten Tomatoes' name goes first, then the extra service logos.
      */
     private void ratingButtons(ExploreModel.Details d) {
@@ -274,7 +276,7 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
         if (imdbUrl == null) return;
         Ratings r = null;
         try {
-            TitleRatings tr = TitleRatings.on() ? TitleRatings.get(context()) : null;
+            TitleRatings tr = TitleRatings.get(context());
             r = tr == null ? null : tr.cached(d.imdbId);
         } catch (RuntimeException e) {
             Safe.log("ratings", e);

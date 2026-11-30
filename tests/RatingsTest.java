@@ -10,6 +10,19 @@ public final class RatingsTest {
         if (!condition) throw new AssertionError(reason);
     }
 
+    /** One result list of RT's search page, as it serves it (search-page-result, type movie or tvSeries). */
+    private static String section(String type, String rows) {
+        return "<search-page-result\n data-qa=\"search-result\"\n skeleton=\"panel\"\n type=\"" + type + "\"\n>\n<ul slot=\"list\">"
+                + rows + "</ul>\n</search-page-result>\n";
+    }
+
+    private static String row(String attrs, String url, String name) {
+        return "\n<search-page-media-row\n skeleton=\"panel\"\n cast=\"\"\n " + attrs + "\n>\n"
+                + "<a href=\"" + url + "\" class=\"unset\" data-qa=\"thumbnail-link\" slot=\"thumbnail\"><img alt=\"" + name + "\"></a>\n"
+                + "<a href=\"" + url + "\" class=\"unset\" data-qa=\"info-name\" slot=\"title\">\n    " + name + "\n</a>\n"
+                + "</search-page-media-row>\n";
+    }
+
     public static void main(String[] args) {
         // IMDb's score, as OMDb sends it ("7.8", "N/A").
         check(Ratings.imdbScore("7.8") == 78, "7.8 is 78 tenths");
@@ -54,6 +67,67 @@ public final class RatingsTest {
         check(!Ratings.realBrowser("com.android.tv.frameworkpackagestubs"), "Android TV's stubs");
         check(!Ratings.realBrowser(null) && !Ratings.realBrowser("") && !Ratings.realBrowser("io.freemytv"), "nothing, or ourselves");
         check(Ratings.realBrowser("com.android.chrome") && Ratings.realBrowser("com.phlox.tvwebbrowser"), "real browsers");
+        // Rotten Tomatoes' own search page, where OMDb has no Tomatometer (series, recent films).
+        check("https://www.rottentomatoes.com/search?search=The%20Odyssey".equals(Ratings.rtSearchUrl("The Odyssey")), "search url");
+        check(Ratings.rtSearchUrl(" ") == null && Ratings.rtSearchUrl(null) == null, "nothing to search for");
+        String page = section("movie",
+                row("release-year=\"1997\" tomatometer-score=\"60\"", "https://www.rottentomatoes.com/m/the_odyssey_1997", "The Odyssey")
+                + row("release-year=\"2026\" tomatometer-score=\"94\" cast=\"Matt Damon,Tom Holland,Anne Hathaway\"", "https://www.rottentomatoes.com/m/the_odyssey_2026", "The Odyssey")
+                + row("release-year=\"2026\" tomatometer-score=\"\"", "https://www.rottentomatoes.com/m/the_odyssey_2026_2", "The Odyssey"))
+                + section("tvSeries",
+                row("startyear=\"2022\" tomatometerscore=\"91\"", "https://www.rottentomatoes.com/tv/the_gilded_age", "The Gilded Age")
+                + row("startyear=\"2008\" tomatometerscore=\"40\"", "https://www.rottentomatoes.com/tv/the_odyssey", "The Odyssey"));
+        String[] odysseyCast = {"Matt Damon", "Tom Holland", "Zendaya"};
+        Ratings.RtHit hit = Ratings.rtFind(page, false, 2026, odysseyCast, new String[] {"A Odisseia", "The Odyssey"});
+        check(hit != null && hit.score == 94 && hit.url.equals("https://www.rottentomatoes.com/m/the_odyssey_2026"), "two of that name and year: the one with its cast");
+        check(Ratings.rtFind(page, false, 2026, "The Odyssey") == null, "two of that name and year, no cast to tell them apart");
+        check(Ratings.rtFind(page, false, 2026, new String[] {"Mia Goth"}, new String[] {"The Odyssey"}) == null, "nor a cast in neither");
+        hit = Ratings.rtFind(page, false, 1998, "the odyssey");
+        check(hit != null && hit.score == 60, "a year off is the same film (release dates differ by country)");
+        check(Ratings.rtFind(page, false, 2010, "The Odyssey") == null, "no film of that year");
+        hit = Ratings.rtFind(page, true, 2022, "A Era Dourada", "The Gilded Age");
+        check(hit != null && hit.score == 91 && hit.url.endsWith("/tv/the_gilded_age"), "a series, by its original name, older attribute names");
+        hit = Ratings.rtFind(page, true, 2008, "The Odyssey");
+        check(hit != null && hit.score == 40, "a series isn't taken for the film of the same name");
+        check(Ratings.rtFind(page, true, 2026, "The Odyssey") == null, "nor the film for a series");
+        check(Ratings.rtFind(page, false, 2026, "Odyssey") == null, "only the whole name");
+        hit = Ratings.rtFind(section("movie", row("release-year=\"2026\" tomatometer-score=\"\"", "https://www.rottentomatoes.com/m/x_2026", "X")), false, 2026, "X");
+        check(hit != null && hit.score < 0 && hit.url.endsWith("/m/x_2026"), "no Tomatometer yet: the page, without a score");
+        check(Ratings.rtFind(section("movie", row("release-year=\"2001\" tomatometer-score=\"97\"",
+                "https://www.rottentomatoes.com/m/amelie", "Amélie")), false, 2001, "Amelie").score == 97, "accents don't count");
+        check(Ratings.rtFind(section("movie", row("release-year=\"1994\" tomatometer-score=\"91\"",
+                "https://www.rottentomatoes.com/m/four_weddings", "Four Weddings &amp; a Funeral")), false, 1994, "Four Weddings & a Funeral").score == 91, "entities in the name");
+        check(Ratings.rtFind(section("movie", row("release-year=\"2026\" tomatometer-score=\"94\"",
+                "https://evil.example/m/x", "X")), false, 2026, "X") == null, "only Rotten Tomatoes' own pages");
+        check(Ratings.rtFind(section("movie", row("release-year=\"2026\" tomatometer-score=\"940\"",
+                "https://www.rottentomatoes.com/m/x", "X")), false, 2026, "X").score < 0, "a score out of range is none");
+        check(Ratings.rtFind(page, false, 0, "The Odyssey") == null, "no year: several films of that name, none taken");
+        check(Ratings.rtFind(page, true, 0, "The Gilded Age").score == 91, "no year, one series of that name");
+        check(Ratings.rtFind("", false, 2026, "X") == null && Ratings.rtFind(null, false, 2026, "X") == null, "an empty page");
+        check(Ratings.rtFind(page, false, 2026, (String) null) == null, "no name");
+        // Two of that name at the same distance (RT lists Besson's and Radu Jude's Dracula, both 2025): none is sure.
+        String dracula = section("movie",
+                row("release-year=\"2025\" tomatometer-score=\"54\"", "https://www.rottentomatoes.com/m/dracula_2025_2", "Dracula")
+                + row("release-year=\"2025\" tomatometer-score=\"\"", "https://www.rottentomatoes.com/m/dracula_2025", "Dracula")
+                + row("release-year=\"1992\" tomatometer-score=\"80\"", "https://www.rottentomatoes.com/m/dracula_1992", "Dracula"));
+        check(Ratings.rtFind(dracula, false, 2025, "Drácula", "Dracula") == null, "two of that name and year");
+        check(Ratings.rtFind(dracula, false, 1992, "Dracula").score == 80, "the only one of its year");
+        String around = section("movie",
+                row("release-year=\"2009\" tomatometer-score=\"50\"", "https://www.rottentomatoes.com/m/x_2009", "X")
+                + row("release-year=\"2011\" tomatometer-score=\"70\"", "https://www.rottentomatoes.com/m/x_2011", "X"));
+        check(Ratings.rtFind(around, false, 2010, "X") == null, "one a year before, one a year after");
+        // A full list (RT shows 10): the right one may be cut off, so a year off isn't enough.
+        StringBuilder full = new StringBuilder();
+        for (int i = 0; i < 9; i++) full.append(row("release-year=\"19" + (60 + i) + "\" tomatometer-score=\"50\"", "https://www.rottentomatoes.com/m/it_" + i, "It " + i));
+        full.append(row("release-year=\"2017\" tomatometer-score=\"85\"", "https://www.rottentomatoes.com/m/it_2017", "It"));
+        check(Ratings.rtFind(section("movie", full.toString()), false, 2018, "It") == null, "a full list: only the exact year");
+        check(Ratings.rtFind(section("movie", full.toString()), false, 2017, "It").score == 85, "a full list, the exact year");
+        // "&" and "and" are the same name.
+        check(Ratings.rtFind(section("tvSeries", row("startyear=\"2008\" tomatometerscore=\"70\"",
+                "https://www.rottentomatoes.com/tv/fire_and_ice", "Fire &amp; Ice")), true, 2008, "Fire and Ice").score == 70, "& is and");
+        // Searching by a name in another script finds nothing on RT: it's skipped.
+        check(Ratings.latin("Parasite") && Ratings.latin("Amélie") && Ratings.latin("Cidade de Deus"), "latin names");
+        check(!Ratings.latin("기생충") && !Ratings.latin("オッペンハイマー") && !Ratings.latin("") && !Ratings.latin(null), "other scripts");
         System.out.println("Ratings: " + assertions + " assertions passed");
     }
 }
