@@ -41,6 +41,8 @@ final class BrowsePage extends ExplorePage implements BrowseStack.Host {
     private final List<Row> rows = new ArrayList<>();
     private ExploreModel.Title[] heroItems = new ExploreModel.Title[0];
     private ExploreModel.Details[] heroDetails = new ExploreModel.Details[0];
+    private Ratings[] heroRatings = new Ratings[0];
+    private boolean[] heroRatingsAsked = new boolean[0];
     private final ArrayList<Tmdb.Ticket> heroTickets = new ArrayList<>();
     private boolean heroFallback, heroFailed;
     /** How often each title already shows on this page (at most twice). */
@@ -116,6 +118,8 @@ final class BrowsePage extends ExplorePage implements BrowseStack.Host {
         loadingMore.clear();
         heroItems = new ExploreModel.Title[0];
         heroDetails = new ExploreModel.Details[0];
+        heroRatings = new Ratings[0];
+        heroRatingsAsked = new boolean[0];
         heroFallback = heroFailed = failedPage = false;
         BrProviders.Snapshot snap = BrProviders.snapshot();
         builtIds = snap.installedIds() == null ? "" : snap.installedIds();
@@ -225,8 +229,11 @@ final class BrowsePage extends ExplorePage implements BrowseStack.Host {
         if (sameItems(items)) return;
         heroItems = items;
         heroDetails = new ExploreModel.Details[items.length];
+        heroRatings = new Ratings[items.length];
+        heroRatingsAsked = new boolean[items.length];
         for (int i = 0; i < items.length; i++) heroDetails[i] = tmdb.peekDetails(items[i].kind, items[i].id);
         hero.setItems(items, heroDetails);
+        for (int i = 0; i < items.length; i++) if (heroDetails[i] != null) heroRating(i, items[i], heroDetails[i]);
         hero.setFocus(zone == Z_HERO ? 0 : -1);
         final int gen = generation;
         for (int i = 0; i < items.length; i++) {
@@ -236,6 +243,7 @@ final class BrowsePage extends ExplorePage implements BrowseStack.Host {
                 if (stale(gen) || d == null || at >= heroItems.length || !heroItems[at].key().equals(key)) return;
                 heroDetails[at] = d;
                 hero.setDetails(at, d);
+                heroRating(at, heroItems[at], d);
                 host.wake();
             }));
         }
@@ -245,6 +253,39 @@ final class BrowsePage extends ExplorePage implements BrowseStack.Host {
         if (zone == Z_TOPBAR && !host.topFocused() && host.isCurrent(this)) takeFocus(true);
         scheduleAdvance();
         host.wake();
+    }
+
+    private void heroRating(final int at, final ExploreModel.Title item, ExploreModel.Details d) {
+        if (item == null || d == null || item.kind != ExploreModel.MOVIE) return;
+        final String rKey = Ratings.cacheKey(d.imdbId, false, item.id);
+        if (rKey == null) return;
+        try {
+            final TitleRatings tr = TitleRatings.get(context());
+            if (tr == null) return;
+            Ratings cached = tr.cached(rKey);
+            if (cached != null) {
+                heroRatings[at] = cached;
+                hero.setRatings(at, cached);
+            }
+            if (at >= heroRatingsAsked.length || heroRatingsAsked[at] || !tr.wanted(rKey)) return;
+            heroRatingsAsked[at] = true;
+            final int gen = generation;
+            final String key = item.key();
+            ExploreModel.Title t = d.t != null ? d.t : item;
+            String[] cast = new String[d.cast == null ? 0 : Math.min(10, d.cast.length)];
+            for (int i = 0; i < cast.length; i++) cast[i] = d.cast[i] == null ? null : d.cast[i].name;
+            tr.lookup(rKey, d.imdbId, false, 0, t.year, t.title, t.original, cast, at == 0 ? Tmdb.NOW : Tmdb.SOON, () -> {
+                if (stale(gen) || at >= heroItems.length || !heroItems[at].key().equals(key)) return;
+                Ratings r = tr.cached(rKey);
+                if (r != null) {
+                    heroRatings[at] = r;
+                    hero.setRatings(at, r);
+                    host.wake();
+                }
+            });
+        } catch (RuntimeException e) {
+            Safe.log("hero ratings", e);
+        }
     }
 
     private boolean sameItems(ExploreModel.Title[] items) {
@@ -1080,7 +1121,10 @@ final class BrowsePage extends ExplorePage implements BrowseStack.Host {
         }
         if (again) stack.setRows(rows);
         if (heroSpec != null && heroItems.length == 0) loadHero();
-        else if (heroItems.length > 0) hero.setItems(heroItems, heroDetails);   // installed offers may have changed
+        else if (heroItems.length > 0) {
+            hero.setItems(heroItems, heroDetails);   // installed offers may have changed
+            for (int i = 0; i < heroRatings.length; i++) if (heroRatings[i] != null) hero.setRatings(i, heroRatings[i]);
+        }
         if (failedPage) retryPage();
     }
 

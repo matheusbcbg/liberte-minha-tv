@@ -31,6 +31,7 @@ final class HeroView extends View {
 
     private ExploreModel.Title[] items = new ExploreModel.Title[0];
     private ExploreModel.Details[] details = new ExploreModel.Details[0];
+    private Ratings[] ratings = new Ratings[0];
     /** Per item, prepared on the UI thread when the data arrives. */
     private StaticLayout[] titles = new StaticLayout[0], overviews = new StaticLayout[0];
     private Meta[] metas = new Meta[0];
@@ -78,6 +79,7 @@ final class HeroView extends View {
         String keep = index < this.items.length ? this.items[index].key() : null;
         this.items = n == 0 ? new ExploreModel.Title[0] : items;
         this.details = new ExploreModel.Details[n];
+        this.ratings = new Ratings[n];
         if (details != null) System.arraycopy(details, 0, this.details, 0, Math.min(n, details.length));
         titles = new StaticLayout[n];
         overviews = new StaticLayout[n];
@@ -107,9 +109,18 @@ final class HeroView extends View {
         wantImages();
     }
 
+    /** One item's Rotten Tomatoes / IMDb ratings came in (movies before "More info"). */
+    void setRatings(int i, Ratings r) {
+        if (i < 0 || i >= ratings.length) return;
+        ratings[i] = r;
+        prepare(i);
+        if (i == shownIndex) invalidate();
+    }
+
     private void prepare(int i) {
         ExploreModel.Title t = items[i];
         ExploreModel.Details d = details[i];
+        Ratings r = i < ratings.length ? ratings[i] : null;
         String title = t.title == null ? "" : t.title;
         titles[i] = StaticLayout.Builder.obtain(title, 0, title.length(), titlePaint, Math.round(TEXT_W * k))
                 .setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END).setLineSpacing(8 * k, 1).build();
@@ -117,7 +128,7 @@ final class HeroView extends View {
                 : t.overview == null ? "" : t.overview;
         overviews[i] = StaticLayout.Builder.obtain(over, 0, over.length(), overPaint, Math.round(OVER_W * k))
                 .setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END).setLineSpacing(10 * k, 1).build();
-        metas[i] = Meta.build(t, d, false, metaPainter, TEXT_W * k);
+        metas[i] = Meta.build(t, d, false, r, metaPainter, TEXT_W * k);
         offers[i] = ExploreView.bestOffer(d);
         String watch = offers[i] == null ? null : Ui.trf("Watch on {service}", "service", ExploreView.serviceLabel(offers[i]));
         String more = Ui.tr("More info");
@@ -355,18 +366,18 @@ final class HeroView extends View {
      * Built when the data arrives; drawn without allocating.
      */
     static final class Meta {
-        String lead = "", rating, cert;
+        String lead = "", rating, rtScore, cert;
         float leadW, ratingW, certW;
         static final String SOURCE = "TMDB";
         int certColor, certText;
-        boolean certRim;
+        boolean certRim, rtFresh;
 
         /** Shared paints and the star (one per view). */
         static final class Painter {
             final float k;
             final Paint text, badge = new Paint(Paint.ANTI_ALIAS_FLAG), badgeText, rim = new Paint(Paint.ANTI_ALIAS_FLAG);
             final Path star;
-            final float star0, textHalf, badgeHalf, sourceW;
+            final float star0, tomato0, textHalf, badgeHalf, sourceW;
             final Paint source;
             private final java.util.IdentityHashMap<Paint, Float> caps = new java.util.IdentityHashMap<>();
 
@@ -374,6 +385,7 @@ final class HeroView extends View {
                 this.k = k;
                 this.text = text;
                 star0 = 22 * k;
+                tomato0 = 22 * k;
                 star = ExploreIcons.star(star0);
                 badgeText = Ui.text(Ui.semibold, 18 * k, 0xFFFFFFFF);
                 badgeText.setTextAlign(Paint.Align.CENTER);
@@ -398,6 +410,10 @@ final class HeroView extends View {
         }
 
         static Meta build(ExploreModel.Title t, ExploreModel.Details d, boolean detail, Painter p, float maxW) {
+            return build(t, d, detail, null, p, maxW);
+        }
+
+        static Meta build(ExploreModel.Title t, ExploreModel.Details d, boolean detail, Ratings r, Painter p, float maxW) {
             Meta m = new Meta();
             if (t == null) return m;
             StringBuilder b = new StringBuilder(t.kind == ExploreModel.TV ? Ui.tr("Series") : Ui.tr("Movie"));
@@ -419,7 +435,15 @@ final class HeroView extends View {
             }
             float vote = d != null && d.t != null && d.t.vote > 0 ? d.t.vote : t.vote;
             int votes = d != null && d.t != null ? Math.max(d.t.votes, t.votes) : t.votes;
-            m.rating = vote > 0 && votes >= 5 ? String.format(Ui.locale(), "%.1f", vote) : null;
+            Ratings.HeroScore hs = Ratings.heroScore(t.kind == ExploreModel.MOVIE, detail, r, vote, votes);
+            if (hs != null && hs.isRt) {
+                m.rtScore = hs.tomatometer + "%";
+                m.rtFresh = hs.fresh;
+                m.ratingW = p.text.measureText(m.rtScore);
+            } else if (hs != null) {
+                m.rating = String.format(Ui.locale(), "%.1f", hs.tmdbVote);
+                m.ratingW = p.text.measureText(m.rating);
+            }
             String cert = d != null ? d.cert : null;
             if (cert != null) cert = cert.trim();
             if (cert != null && cert.length() > 1 && (cert.startsWith("A") || cert.startsWith("a")) && !cert.equalsIgnoreCase("AL")
@@ -439,11 +463,12 @@ final class HeroView extends View {
                 if (m.certText == 0) m.certText = 0xFFFFFFFF;
                 m.certW = 34 * p.k;
             }
-            if (m.rating != null || m.cert != null) b.append(" · ");
-            float tail = (m.rating != null ? p.sourceW + 8 * p.k + p.star0 + 8 * p.k + p.text.measureText(m.rating) + 20 * p.k : 0) + m.certW;
+            if (m.rtScore != null || m.rating != null || m.cert != null) b.append(" · ");
+            float ratingTail = m.rtScore != null ? p.tomato0 + 8 * p.k + m.ratingW + 20 * p.k
+                    : m.rating != null ? p.sourceW + 8 * p.k + p.star0 + 8 * p.k + m.ratingW + 20 * p.k : 0;
+            float tail = ratingTail + m.certW;
             m.lead = TextUtils.ellipsize(b.toString(), new TextPaint(p.text), Math.max(1, maxW - tail), TextUtils.TruncateAt.END).toString();
             m.leadW = p.text.measureText(m.lead);
-            if (m.rating != null) m.ratingW = p.text.measureText(m.rating);
             return m;
         }
 
@@ -456,7 +481,18 @@ final class HeroView extends View {
             Paint t = p.text;
             c.drawText(lead, x, baseline, t);
             x += leadW;
-            if (rating != null) {
+            if (rtScore != null) {
+                float rr = p.tomato0 / 2, cy = baseline - p.textHalf;
+                int was = p.badge.getColor();
+                p.badge.setColor(rtFresh ? 0xFFFA320A : 0xFF0AC855);
+                c.drawCircle(x + rr, cy + 1.5f * p.k, rr, p.badge);
+                p.badge.setColor(rtFresh ? 0xFF00912D : 0xFF1F7A3A);
+                c.drawOval(x + rr - 6 * p.k, cy - rr - 2 * p.k, x + rr + 6 * p.k, cy - rr + 4 * p.k, p.badge);
+                p.badge.setColor(was);
+                x += p.tomato0 + 8 * p.k;
+                c.drawText(rtScore, x, baseline, t);
+                x += ratingW + 20 * p.k;
+            } else if (rating != null) {
                 c.drawText(SOURCE, x, baseline, p.source);
                 x += p.sourceW + 8 * p.k;
                 int was = p.badge.getColor();

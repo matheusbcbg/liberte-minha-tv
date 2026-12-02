@@ -164,25 +164,33 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
         }
     }
 
-    /** Once per page with an IMDb id: OMDb (with a key) and RT's search, for the IMDb and Rotten Tomatoes buttons' scores. */
+    private String ratingsKey() {
+        return details == null ? null : Ratings.cacheKey(details.imdbId, kind == ExploreModel.TV, id);
+    }
+
+    /** Once per page: OMDb (with a key) and RT's search, for the IMDb, Rotten Tomatoes and per-season scores. */
     private void lookupRatings() {
         ExploreModel.Details d = details;
-        if (ratingsAsked || d == null || d.imdbId == null) return;
+        String rKey = ratingsKey();
+        if (ratingsAsked || d == null || rKey == null) return;
         try {
             TitleRatings r = TitleRatings.get(context());
-            if (r == null || !r.wanted(d.imdbId)) return;
+            int seasonsCount = d.seasonList == null ? 0 : d.seasonList.length;
+            if (r == null || !r.wanted(rKey, kind == ExploreModel.TV, seasonsCount)) return;
             ratingsAsked = true;
             final int gen = generation;
             ExploreModel.Title t = d.t;
             String[] cast = new String[d.cast == null ? 0 : Math.min(10, d.cast.length)];
             for (int i = 0; i < cast.length; i++) cast[i] = d.cast[i] == null ? null : d.cast[i].name;
-            r.lookup(d.imdbId, kind == ExploreModel.TV, t == null ? 0 : t.year,
-                    t == null ? null : t.title, t == null ? null : t.original, cast, () -> {
-                if (stale(gen) || details == null || r.cached(details.imdbId) == null) return;
+            r.lookup(rKey, d.imdbId, kind == ExploreModel.TV, seasonsCount, t == null ? 0 : t.year,
+                    t == null ? null : t.title, t == null ? null : t.original, cast, Tmdb.NOW, () -> {
+                String kNow = ratingsKey();
+                if (stale(gen) || details == null || kNow == null || r.cached(kNow) == null) return;
                 Btn was = button >= 0 && button < buttons.size() ? buttons.get(button) : null;
                 makeButtons();
                 if (was != null) refocus(was);
                 header.prepare();
+                updateSeasonScores();
                 settleFocus();
                 host.wake();
             });
@@ -272,25 +280,28 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
      * would run off the screen, Rotten Tomatoes' name goes first, then the extra service logos.
      */
     private void ratingButtons(ExploreModel.Details d) {
-        String imdbUrl = Ratings.imdbUrl(d.imdbId);
-        if (imdbUrl == null) return;
         Ratings r = null;
         try {
             TitleRatings tr = TitleRatings.get(context());
-            r = tr == null ? null : tr.cached(d.imdbId);
+            String rKey = Ratings.cacheKey(d.imdbId, kind == ExploreModel.TV, id);
+            r = tr == null || rKey == null ? null : tr.cached(rKey);
         } catch (RuntimeException e) {
             Safe.log("ratings", e);
         }
         Paint p = header.button;
-        Btn imdb = new Btn();
-        imdb.type = B_IMDB;
-        imdb.site = "IMDb";
-        imdb.url = imdbUrl;
-        imdb.score = r != null && r.imdb > 0 ? Ratings.imdbText(r.imdb, Ui.locale()) : null;
-        imdb.label = imdb.score != null ? Ui.trf("IMDb score: {score} out of 10. Opens IMDb.", "score", imdb.score) : Ui.tr("Open on IMDb");
-        imdb.scoreW = imdb.score != null ? Math.max(p.measureText(imdb.score), header.buttonFocused.measureText(imdb.score)) : 0;
-        imdb.w = 32 * k + IMDB_BADGE_W * k + (imdb.score != null ? 12 * k + imdb.scoreW : 0) + 32 * k;
-        buttons.add(imdb);
+        String imdbId = d.imdbId != null ? d.imdbId : r != null ? r.imdbId : null;
+        String imdbUrl = Ratings.imdbUrl(imdbId);
+        if (imdbUrl != null) {
+            Btn imdb = new Btn();
+            imdb.type = B_IMDB;
+            imdb.site = "IMDb";
+            imdb.url = imdbUrl;
+            imdb.score = r != null && r.imdb > 0 ? Ratings.imdbText(r.imdb, Ui.locale()) : null;
+            imdb.label = imdb.score != null ? Ui.trf("IMDb score: {score} out of 10. Opens IMDb.", "score", imdb.score) : Ui.tr("Open on IMDb");
+            imdb.scoreW = imdb.score != null ? Math.max(p.measureText(imdb.score), header.buttonFocused.measureText(imdb.score)) : 0;
+            imdb.w = 32 * k + IMDB_BADGE_W * k + (imdb.score != null ? 12 * k + imdb.scoreW : 0) + 32 * k;
+            buttons.add(imdb);
+        }
         ExploreModel.Title t = d.t;
         String rtUrl = r != null && r.rtUrl != null ? r.rtUrl : Ratings.rtUrl(null, t == null ? null : t.title, t == null ? null : t.original);
         if (rtUrl == null) return;
@@ -383,6 +394,7 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
         // 2. Seasons, and the episodes of the one opened.
         seasonsRow = null;
         if (kind == ExploreModel.TV && d.seasonList != null && d.seasonList.length > 0) {
+            Ratings r = cachedRatings();
             ArrayList<Card> seasons = new ArrayList<>();
             boolean onlySpecials = true;
             for (ExploreModel.Season s : d.seasonList) if (s != null && s.number > 0) onlySpecials = false;
@@ -399,13 +411,14 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
                 c.image = s.poster != null ? s.poster : d.t != null ? d.t.poster : null;
                 c.imageSpec = ExploreImages.POSTER;
                 c.ref = s;
+                applySeasonScore(c, r, s.number);
                 seasons.add(c);
             }
             if (!seasons.isEmpty()) {
-                Row r = row("seasons", Catalog.SEASON, Ui.tr("Seasons"));
-                setCards(r, seasons);
-                rows.add(r);
-                seasonsRow = r;
+                Row rSeasons = row("seasons", Catalog.SEASON, Ui.tr("Seasons"));
+                setCards(rSeasons, seasons);
+                rows.add(rSeasons);
+                seasonsRow = rSeasons;
                 if (episodesRow != null && episodesSeason >= 0) rows.add(episodesRow);
             }
         }
@@ -479,6 +492,42 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
                 Ui.tr("This product uses the TMDB API but is not endorsed or certified by TMDB.")};
         rows.add(r);
         stack.setRows(rows);
+    }
+
+    private Ratings cachedRatings() {
+        String rKey = ratingsKey();
+        if (rKey == null) return null;
+        try {
+            TitleRatings tr = TitleRatings.get(context());
+            return tr == null ? null : tr.cached(rKey);
+        } catch (RuntimeException e) {
+            Safe.log("ratings", e);
+            return null;
+        }
+    }
+
+    private static boolean applySeasonScore(Card c, Ratings r, int seasonNumber) {
+        int sc = r != null ? r.seasonScore(seasonNumber) : -1;
+        String text = sc >= 0 ? sc + "%" : null;
+        boolean fresh = sc < 0 || Ratings.fresh(sc);
+        if (c.score == sc && c.scoreFresh == fresh && (text == null ? c.scoreText == null : text.equals(c.scoreText))) return false;
+        c.score = sc;
+        c.scoreFresh = fresh;
+        c.scoreText = text;
+        c.textGen = -1;
+        return true;
+    }
+
+    private void updateSeasonScores() {
+        if (seasonsRow == null) return;
+        Ratings r = cachedRatings();
+        if (r == null) return;
+        boolean changed = false;
+        for (int i = 0; i < seasonsRow.count; i++) {
+            Card c = seasonsRow.cards[i];
+            if (c != null && c.type == Card.SEASON && applySeasonScore(c, r, c.id)) changed = true;
+        }
+        if (changed) stack.rowChanged(seasonsRow);
     }
 
     private void setCards(Row r, List<Card> cards) {

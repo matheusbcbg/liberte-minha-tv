@@ -190,6 +190,7 @@ final class TopShelfView {
             details[i] = clean[i].details;
         }
         hero.setItems(titles, details);
+        for (int i = 0; i < n; i++) if (details[i] != null) carouselRating(key, i, clean[i], details[i]);
         int index = 0;
         for (int i = 0; keep != null && i < n; i++) if (keep.equals(titles[i].key())) index = i;
         hero.setIndex(index, false);
@@ -214,9 +215,40 @@ final class TopShelfView {
         if (index < 0 || index >= items.length) return;
         items[index].details = d;
         hero.setDetails(index, d);
+        carouselRating(key, index, items[index], d);
         if (state == FOCUSED && index == hero.index()) heroButtonFocus();
         host.a11yChanged();
         host.wake();
+    }
+
+    private void carouselRating(final String forKey, final int index, final TopShelfFeed.Item it, ExploreModel.Details d) {
+        if (it == null || it.title == null || d == null || it.title.kind != ExploreModel.MOVIE) return;
+        final String rKey = Ratings.cacheKey(d.imdbId, false, it.title.id);
+        if (rKey == null) return;
+        try {
+            final TitleRatings tr = TitleRatings.get(context);
+            if (tr == null) return;
+            Ratings cached = tr.cached(rKey);
+            if (cached != null) hero.setRatings(index, cached);
+            if (!Tmdb.hasKey() || !Prefs.topShelfPreviews() || TopShelfFeed.networkBlocked() || !tr.wanted(rKey)) return;
+            ExploreModel.Title t = d.t != null ? d.t : it.title;
+            String[] cast = new String[d.cast == null ? 0 : Math.min(10, d.cast.length)];
+            for (int i = 0; i < cast.length; i++) cast[i] = d.cast[i] == null ? null : d.cast[i].name;
+            tr.lookup(rKey, d.imdbId, false, 0, t.year, t.title, t.original, cast, Tmdb.SOON, () -> {
+                try {
+                    if (template != TopShelfFeed.CAROUSEL || !forKey.equals(key) || index >= items.length || items[index] != it) return;
+                    Ratings r = tr.cached(rKey);
+                    if (r != null) {
+                        hero.setRatings(index, r);
+                        host.wake();
+                    }
+                } catch (RuntimeException e) {
+                    host.fault("shelf ratings", e);
+                }
+            });
+        } catch (RuntimeException e) {
+            host.fault("shelf ratings", e);
+        }
     }
 
     /** Anything else: the tile's art over a wash of its colours; line2 already translated (or null). */

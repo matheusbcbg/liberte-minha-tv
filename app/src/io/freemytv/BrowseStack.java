@@ -674,6 +674,7 @@ final class BrowseStack {
         StringBuilder b = new StringBuilder();
         if (c.title != null) b.append(c.title);
         if (c.sub != null && !c.sub.isEmpty()) b.append(", ").append(c.sub);
+        if (c.score >= 0 && c.scoreText != null && !c.scoreText.isEmpty()) b.append(", Rotten Tomatoes ").append(c.scoreText);
         if (j == 0 && r.title != null && !r.title.isEmpty()) b.insert(0, r.title + ": ");
         return b.toString();
     }

@@ -161,6 +161,86 @@ public final class RatingsTest {
 
         // A score that's missing may come soon (a film out this week): asked again after 2 days, not 7.
         check(TitleRatings_ttl(true) < TitleRatings_ttl(false), "missing scores expire sooner");
+
+        // R1: Series ratings (Blade Runner 2099 & Black Lotus case studies).
+        // 1. RT names limited series with ": Limited Series" / ": Miniseries" / ": Season N" suffixes.
+        String bladeRunnerSearch = section("movie",
+                row("release-year=\"1982\" tomatometer-score=\"89\"", "https://www.rottentomatoes.com/m/blade_runner", "Blade Runner")
+                + row("release-year=\"2017\" tomatometer-score=\"88\"", "https://www.rottentomatoes.com/m/blade_runner_2049", "Blade Runner 2049"))
+                + section("tvSeries",
+                row("startyear=\"2026\" tomatometerscore=\"\"", "https://www.rottentomatoes.com/tv/blade_runner_2099", "Blade Runner 2099: Limited Series")
+                + row("startyear=\"2021-2022\" tomatometerscore=\"\"", "/tv/blade_runner_black_lotus", "Blade Runner: Black Lotus: Season 1"));
+        hit = Ratings.rtFind(bladeRunnerSearch, true, 2026, "Blade Runner 2099");
+        check(hit != null && hit.url.equals("https://www.rottentomatoes.com/tv/blade_runner_2099"), "Blade Runner 2099 matched despite : Limited Series suffix");
+        hit = Ratings.rtFind(bladeRunnerSearch, true, 2021, "Blade Runner: Black Lotus");
+        check(hit != null && hit.url.equals("https://www.rottentomatoes.com/tv/blade_runner_black_lotus"), "Black Lotus matched with year range and relative url");
+        // Release-year attribute on tvSeries rows (instead of startyear) still matches.
+        String tvReleaseYear = section("tvSeries",
+                row("release-year=\"2026\" tomatometer-score=\"70\"", "https://www.rottentomatoes.com/tv/blade_runner_2099", "Blade Runner 2099"));
+        hit = Ratings.rtFind(tvReleaseYear, true, 2026, "Blade Runner 2099");
+        check(hit != null && hit.score == 70, "tvSeries row using release-year matches");
+        // Suffix stripping still respects year and doesn't match wrong years.
+        check(Ratings.rtFind(bladeRunnerSearch, true, 2020, "Blade Runner 2099") == null, "wrong year rejected even with suffix");
+
+        // 2. Series page overall Tomatometer (limited series / media-scorecard without scored season tiles).
+        String limitedSeriesPage = "<media-scorecard><rt-text slot=\"criticsScore\" size=\"1.5\">69%</rt-text></media-scorecard>";
+        check(Ratings.rtSeriesScore(limitedSeriesPage) == 69, "series scorecard criticsScore");
+        String jsonLdPage = "<script type=\"application/ld+json\">{\"@type\":\"TVSeries\",\"aggregateRating\":{\"@type\":\"AggregateRating\",\"ratingValue\":71}}</script>";
+        check(Ratings.rtSeriesScore(jsonLdPage) == 71, "series json-ld aggregateRating");
+        String decimalJsonLd = "<script type=\"application/ld+json\">{\"aggregateRating\":{\"ratingValue\":7.8}}</script>";
+        check(Ratings.rtSeriesScore(decimalJsonLd) < 0, "decimal ratingValue is not a Tomatometer");
+        check(Ratings.rtSeriesScore("<media-scorecard><rt-text slot=\"criticsScore\">105%</rt-text></media-scorecard>") < 0, "series score out of range");
+        check(Ratings.rtSeriesScore(null) < 0 && Ratings.rtSeriesScore("") < 0, "empty series page");
+        String titled2099 = section("tvSeries",
+                row("startyear=\"2026\" tomatometerscore=\"70\"", "https://www.rottentomatoes.com/tv/blade_runner_2099", "Blade Runner 2099 (2026)"));
+        check(Ratings.rtFind(titled2099, true, 2026, "Blade Runner 2099").score == 70, "parenthesized year stripped");
+        check(Ratings.rtFind(titled2099, true, 2026, "Blade Runner") == null, "2099 not stripped from Blade Runner 2099");
+
+        // 3. Cache key & OMDb fallback when TMDB lacks imdb_id.
+        check("tt18224594".equals(Ratings.cacheKey("tt18224594", true, 171802)), "valid imdbId used as cache key");
+        check("tv:171802".equals(Ratings.cacheKey(null, true, 171802)), "tv fallback cache key");
+        check("movie:603".equals(Ratings.cacheKey("bad", false, 603)), "movie fallback cache key");
+        check(Ratings.cacheKey(null, true, 0) == null, "no key when both missing");
+        check("/?t=Blade%20Runner%202099&type=series&y=2026&apikey=k".equals(
+                Ratings.omdbSearchPath("Blade Runner 2099", true, 2026, "k")), "omdb series title search path");
+        check("/?t=Matrix&type=movie&apikey=k".equals(
+                Ratings.omdbSearchPath("Matrix", false, 0, "k")), "omdb movie title search path without year");
+        check(Ratings.omdbAccept("True", "series", "2026", true, 2026), "omdb series accepted");
+        check(Ratings.omdbAccept("True", "series", "2021-2022", true, 2021), "omdb series range year accepted");
+        check(!Ratings.omdbAccept("True", "movie", "2026", true, 2026), "omdb movie rejected for tv");
+        check(!Ratings.omdbAccept("True", "series", "2020", true, 2026), "omdb wrong year rejected");
+        check(Ratings.imdbScoreFromFraction("7.5/10") == 75, "fraction score parsed");
+        check(Ratings.imdbScoreFromFraction("N/A") < 0 && Ratings.imdbScoreFromFraction(null) < 0, "bad fraction rejected");
+
+        // R2: Individual per-season RT ratings for multi-season series.
+        String multiSeason = "<tile-season slot=\"tile\" href=\"/tv/the_rookie/s09\" skeleton=\"panel\"><rt-text slot=\"critics-score\" size=\"0.75\"></rt-text></tile-season>"
+                + "<tile-season slot=\"tile\" href=\"https://www.rottentomatoes.com/tv/the_rookie/s03\" skeleton=\"panel\"><rt-text slot=\"criticsScore\">95%</rt-text></tile-season>"
+                + "<tile-season slot=\"tile\" href=\"/tv/the_rookie/s02\" skeleton=\"panel\"><rt-text slot=\"critics-score\">90%</rt-text></tile-season>"
+                + "<tile-season slot=\"tile\" href=\"/tv/the_rookie/s01\" skeleton=\"panel\"><rt-text slot=\"critics-score\">68%</rt-text></tile-season>";
+        java.util.Map<Integer, Integer> bySeason = Ratings.rtSeasons(multiSeason);
+        check(bySeason.size() == 3 && bySeason.get(1) == 68 && bySeason.get(2) == 90 && bySeason.get(3) == 95, "all scored seasons parsed");
+        Ratings withSeasons = new Ratings("tt7587890", 80, 95, "https://www.rottentomatoes.com/tv/the_rookie", 3, bySeason);
+        check(withSeasons.seasonScore(1) == 68 && withSeasons.seasonScore(2) == 90 && withSeasons.seasonScore(3) == 95, "Ratings exposes seasonScore");
+        check(withSeasons.seasonScore(9) < 0 && withSeasons.seasonScore(0) < 0, "unscored season returns -1");
+
+        // R3: Default rating on movies before clicking "More info" (HeroView) is Rotten Tomatoes when available.
+        Ratings movieRt = new Ratings("tt1856101", 80, 88, "https://www.rottentomatoes.com/m/blade_runner_2049");
+        Ratings.HeroScore heroMovie = Ratings.heroScore(true, false, movieRt, 7.6f, 12000);
+        check(heroMovie != null && heroMovie.isRt && heroMovie.tomatometer == 88 && heroMovie.fresh, "hero movie uses RT when available");
+        Ratings movieRotten = new Ratings("tt0000001", 55, 42, "https://www.rottentomatoes.com/m/x");
+        Ratings.HeroScore heroRotten = Ratings.heroScore(true, false, movieRotten, 5.5f, 100);
+        check(heroRotten != null && heroRotten.isRt && heroRotten.tomatometer == 42 && !heroRotten.fresh, "hero movie shows rotten RT score");
+        Ratings movieNoRt = new Ratings("tt0000002", 75, -1, null);
+        Ratings.HeroScore heroFallback = Ratings.heroScore(true, false, movieNoRt, 7.4f, 50);
+        check(heroFallback != null && !heroFallback.isRt && Math.abs(heroFallback.tmdbVote - 7.4f) < 0.01f, "hero movie falls back to TMDB when no RT");
+        Ratings.HeroScore heroNullFallback = Ratings.heroScore(true, false, null, 7.4f, 50);
+        check(heroNullFallback != null && !heroNullFallback.isRt, "hero movie falls back to TMDB when ratings null");
+        check(Ratings.heroScore(true, false, null, 7.4f, 4) == null, "hero movie hides TMDB when too few votes");
+        Ratings.HeroScore detailMovie = Ratings.heroScore(true, true, movieRt, 7.6f, 12000);
+        check(detailMovie != null && !detailMovie.isRt, "detail page meta stays TMDB");
+        Ratings.HeroScore heroTv = Ratings.heroScore(false, false, movieRt, 8.1f, 500);
+        check(heroTv != null && !heroTv.isRt, "hero series stays TMDB");
+
         System.out.println("Ratings: " + assertions + " assertions passed");
     }
 }

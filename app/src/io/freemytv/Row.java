@@ -16,6 +16,10 @@ final class Card {
     float progress = -1;
     boolean dim;
     int rank;
+    int score = -1;
+    boolean scoreFresh;
+    String scoreText;
+    float scoreW;
     Object ref;
 
     // Prepared by CardPainter.prepare (UI thread, outside draw): the placeholder's two centred lines, a chip's width,
