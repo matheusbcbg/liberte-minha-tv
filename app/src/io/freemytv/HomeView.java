@@ -2,6 +2,7 @@ package io.freemytv;
 
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.bluetooth.BluetoothA2dp;
 import android.bluetooth.BluetoothAdapter;
@@ -39,6 +40,7 @@ import android.os.SystemClock;
 import android.os.UserHandle;
 import android.os.storage.StorageManager;
 import android.os.storage.StorageVolume;
+import android.text.InputFilter;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
@@ -48,6 +50,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeProvider;
 
@@ -155,7 +158,13 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         @Override public void click(int id) { if (recentsOpen()) recents.openFocused(); else activate(); }
         @Override public boolean clickable(int id) { return (id - 1) / 1000 != WIDGETS; }
         @Override public boolean holdable(int id) { return a11yHolds(id); }
-        @Override public void hold(int id) { if (recentsOpen()) recents.closeFocused(); else if (sheetOpen) a11yHold(); else if (canReorder()) startReorder(); else showMenu(); }
+        @Override public void hold(int id) {
+            if (recentsOpen()) recents.closeFocused();
+            else if (sheetOpen) a11yHold();
+            else if ((id - 1) / 1000 == Z_DRAWER) showDrawerInputDialog((id - 1) % 1000);
+            else if (canReorder()) startReorder();
+            else showMenu();
+        }
     });
     private final RectF a11yRect = new RectF();
     private final Layer sky, heroLayer, status, platter, tiles, drawerLayer, sheetLayer, toastLayer, menuLayer, recentLayer;
@@ -348,6 +357,9 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
     private Paint pricePaint, changePaint, sheetTitle;
     private TextPaint titlePaint, gridLabel, toastPaint;
     private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint drawerArtPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Matrix drawerArtMatrix = new Matrix();
+    private LinearGradient drawerArtScrim;
     private final Paint imagePaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
     private final Paint shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint shadowSoft = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -987,6 +999,8 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         border.setStrokeWidth(2 * k);
         rim.setStyle(Paint.Style.STROKE);
         rim.setStrokeWidth(2.5f * k);
+        drawerArtScrim = new LinearGradient(0, 0, 0, 1, new int[] {0x00000000, 0x99000000, 0xEB000000},
+                new float[] {0, 0.55f, 1}, Shader.TileMode.CLAMP);
         onPlaying();   // the line fits the new size; a title that came before the first layout bounces and is said now
     }
 
@@ -2027,7 +2041,10 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         while (inputs < list.size() && (list.get(inputs).kind == HomeApps.INPUT || list.get(inputs).kind == HomeApps.LIVE_TV)) inputs++;
         boolean same = list.size() == drawerItems.size();
         for (int i = 0; same && i < list.size(); i++) {
-            same = list.get(i).key.equals(drawerItems.get(i).key) && list.get(i).connected == drawerItems.get(i).connected;
+            HomeApps.Item a = list.get(i), b = drawerItems.get(i);
+            same = a.key.equals(b.key) && a.connected == b.connected
+                    && (a.label == null ? b.label == null : a.label.equals(b.label))
+                    && a.tile == b.tile;
         }
         int home = inputs;
         while (home < list.size() && list.get(home).kind != HomeApps.HOME_ASSISTANT) home++;
@@ -2200,16 +2217,55 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
             shadow.setColor(Ui.alpha(0xFF000000, 0.45f * f));
             shadows.draw(c, tmp, r, SHADOW_BLUR * k, shadow);
         }
-        if (f < 0.99f) drawerGlass(c, cell, r, 0.7f, 0x14000000, 6 * k);
-        if (f > 0.01f) {
-            fill.setShader(null);
-            fill.setColor(Ui.alpha(WHITE, f));
-            c.drawRoundRect(cell, r, r, fill);
+        boolean hasInputArt = it.kind == HomeApps.INPUT && it.tile != null && it.tileShader != null
+                && it.tile.getWidth() > 0 && it.tile.getHeight() > 0;
+        int ink;
+        if (hasInputArt) {
+            float dimAlpha = it.connected ? 1f : (0.68f + 0.32f * f);
+            int ia = Math.round(255 * dimAlpha);
+            drawerArtMatrix.setScale(cell.width() / it.tile.getWidth(), cell.height() / it.tile.getHeight());
+            drawerArtMatrix.postTranslate(cell.left, cell.top);
+            it.tileShader.setLocalMatrix(drawerArtMatrix);
+            drawerArtPaint.setShader(it.tileShader);
+            drawerArtPaint.setAlpha(ia);
+            c.drawRoundRect(cell, r, r, drawerArtPaint);
+            drawerArtPaint.setShader(null);
+            if (drawerArtScrim != null) {
+                float scrimTop = cell.top + cell.height() * 0.38f;
+                drawerArtMatrix.setScale(1, cell.bottom - scrimTop);
+                drawerArtMatrix.postTranslate(0, scrimTop);
+                drawerArtScrim.setLocalMatrix(drawerArtMatrix);
+                fill.setShader(drawerArtScrim);
+                fill.setAlpha(ia);
+                c.drawRoundRect(cell, r, r, fill);
+                fill.setShader(null);
+            }
+            if (f > 0.01f) {
+                rim.setShader(null);
+                rim.setColor(Ui.alpha(WHITE, f));
+                c.drawRoundRect(cell, r, r, rim);
+            } else {
+                border.setColor(0x26FFFFFF);
+                c.drawRoundRect(cell, r, r, border);
+            }
+            if (it.connected) {
+                fill.setShader(null);
+                fill.setColor(UP_COLOR);
+                c.drawCircle(cell.right - 14 * k * s, cell.top + 14 * k * s, 5 * k * s, fill);
+            }
+            ink = Ui.alpha(0xFFF5F5F7, dimAlpha);
+        } else {
+            if (f < 0.99f) drawerGlass(c, cell, r, 0.7f, 0x14000000, 6 * k);
+            if (f > 0.01f) {
+                fill.setShader(null);
+                fill.setColor(Ui.alpha(WHITE, f));
+                c.drawRoundRect(cell, r, r, fill);
+            }
+            boolean off = it.kind == HomeApps.INPUT && !it.connected
+                    || it.kind == HomeApps.HOME_ASSISTANT && it.control != null && !it.control.on();
+            ink = blend(tone(off ? 0xFF8E8E93 : L_INK, off ? 0x6BFFFFFF : 0xF2FFFFFF), INK, f);
+            Symbols.draw(getContext(), c, it.symbol, cx, cell.top + cell.height() * 0.4f, 34 * k * s, ink);
         }
-        boolean off = it.kind == HomeApps.INPUT && !it.connected
-                || it.kind == HomeApps.HOME_ASSISTANT && it.control != null && !it.control.on();
-        int ink = blend(tone(off ? 0xFF8E8E93 : L_INK, off ? 0x6BFFFFFF : 0xF2FFFFFF), INK, f);
-        Symbols.draw(getContext(), c, it.symbol, cx, cell.top + cell.height() * 0.4f, 34 * k * s, ink);
         drawerLabel.setColor(ink);
         drawerLabel.setTextSize(23 * k * s);
         float room = cell.width() - 16 * k, wide = drawerLabel.measureText(it.label);
@@ -2217,7 +2273,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         if (wide > room) drawerLabel.setTextSize(Math.max(18 * k * s, 23 * k * s * room / wide));
         fitPaint.set(drawerLabel);
         String label = TextUtils.ellipsize(it.label, fitPaint, room, TextUtils.TruncateAt.END).toString();
-        c.drawText(label, cx, cell.top + cell.height() * 0.8f, drawerLabel);
+        c.drawText(label, cx, cell.top + cell.height() * (hasInputArt ? 0.85f : 0.8f), drawerLabel);
         drawerLabel.setTextSize(23 * k);
     }
 
@@ -3359,6 +3415,12 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
             toggleShelf();
         } else if (canReorder()) {
             startReorder();
+        } else if (canConfigureDrawerInput()) {
+            handler.removeCallbacks(holdStart);
+            holdArmed = false;
+            okDown = false;
+            okHeld = true;
+            showDrawerInputDialog(drawerIndex);
         } else if (canHold()) {
             handler.removeCallbacks(holdStart);
             holdArmed = false;
@@ -3822,6 +3884,10 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         if (group == Z_SHELF) {   // TalkBack's long click lifts the app, as holding OK does
             return !reordering && !menuOpen && !sheetOpen && shelf.size() > 1 && i < shelf.size()
                     && shelf.get(i).kind == HomeApps.APP && shelf.get(i).pkg != null;
+        }
+        if (group == Z_DRAWER) {
+            return !menuOpen && !sheetOpen && drawerOpen && i >= 0 && i < drawerItems.size()
+                    && drawerItems.get(i).kind == HomeApps.INPUT;
         }
         return group == Z_WATCH && !menuOpen && (continueMode() || bothMode()) && i < watching.size();
     }
@@ -4430,8 +4496,92 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
 
     // MARK: - Continue Watching: the menu of a held card
 
+    private boolean canConfigureDrawerInput() {
+        return zone == Z_DRAWER && drawerOpen && !sheetOpen && !menuOpen
+                && drawerIndex >= 0 && drawerIndex < drawerItems.size()
+                && drawerItems.get(drawerIndex).kind == HomeApps.INPUT;
+    }
+
+    private void showDrawerInputDialog(int index) {
+        if (index < 0 || index >= drawerItems.size()) return;
+        final HomeApps.Item it = drawerItems.get(index);
+        if (it.kind != HomeApps.INPUT) return;
+        String idKey = HomeLayout.inputKey(it.inputId);
+        final String fk = HomeLayout.inputKey(it.key);
+        final String pk = idKey != null ? idKey : fk;
+        if (pk == null) return;
+        final String savedPreset = Prefs.hdmiPreset(pk, fk);
+        final List<HdmiPresets.Preset> presets = HdmiPresets.all();
+        final String[] options = new String[presets.size() + 2];
+        for (int i = 0; i < presets.size(); i++) {
+            HdmiPresets.Preset p = presets.get(i);
+            String label = HomeApps.presetLabel(p);
+            options[i] = p.id.equals(savedPreset) ? "✓ " + label : label;
+        }
+        options[presets.size()] = Ui.tr("Custom name");
+        options[presets.size() + 1] = Ui.tr("Reset to TV default");
+        try {
+            new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle(it.label)
+                    .setItems(options, (d, which) -> {
+                        if (which >= 0 && which < presets.size()) {
+                            HdmiPresets.Preset chosen = presets.get(which);
+                            Prefs.setHdmiPreset(pk, chosen.id);
+                            if (fk != null && !fk.equals(pk)) Prefs.setHdmiPreset(fk, null);
+                            Prefs.setHdmiName(pk, null);
+                            if (fk != null && !fk.equals(pk)) Prefs.setHdmiName(fk, null);
+                            showToast(Ui.trf("Input set to {device}", "device", HomeApps.presetLabel(chosen)));
+                            click.open();
+                            reload();
+                        } else if (which == presets.size()) {
+                            renameDrawerInput(it, pk, fk);
+                        } else if (which == presets.size() + 1) {
+                            Prefs.resetHdmiConfig(pk, fk);
+                            showToast(Ui.tr("Input reset to TV default"));
+                            click.open();
+                            reload();
+                        }
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+        } catch (RuntimeException e) {
+            AppLog.w("drawer input dialog: " + e.getMessage());
+        }
+    }
+
+    private void renameDrawerInput(HomeApps.Item it, String pk, String fk) {
+        try {
+            final EditText edit = new EditText(activity);
+            edit.setSingleLine(true);
+            edit.setFilters(new InputFilter[] {new InputFilter.LengthFilter(HomeLayout.MAX_NAME)});
+            edit.setHint(Ui.tr("Device name"));
+            edit.setText(it.label == null ? "" : it.label);
+            edit.setSelectAllOnFocus(true);
+            edit.selectAll();
+            new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle(Ui.tr("Custom name"))
+                    .setView(edit)
+                    .setPositiveButton(android.R.string.ok, (d, w) -> {
+                        String name = edit.getText() == null ? "" : edit.getText().toString().trim();
+                        if (name.isEmpty()) return;
+                        if (name.length() > HomeLayout.MAX_NAME) name = name.substring(0, HomeLayout.MAX_NAME).trim();
+                        if (name.isEmpty()) return;
+                        Prefs.setHdmiName(pk, name);
+                        if (fk != null && !fk.equals(pk)) Prefs.setHdmiName(fk, null);
+                        showToast(Ui.trf("Input renamed to {device}", "device", name));
+                        click.open();
+                        reload();
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+        } catch (RuntimeException e) {
+            AppLog.w("drawer input rename: " + e.getMessage());
+        }
+    }
+
     private boolean canHold() {
-        return zone == Z_WATCH && !sheetOpen && !drawerOpen && (continueMode() || bothMode()) && watchIndex < watching.size();
+        return (zone == Z_WATCH && !sheetOpen && !drawerOpen && (continueMode() || bothMode()) && watchIndex < watching.size())
+                || canConfigureDrawerInput();
     }
 
     /** The focused card's menu (held OK, or TalkBack's long click). */

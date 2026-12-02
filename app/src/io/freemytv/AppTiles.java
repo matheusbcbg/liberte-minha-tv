@@ -393,7 +393,7 @@ final class AppTiles {
         private final Matrix m = new Matrix(), cam = new Matrix();
         private final Camera camera = new Camera();
         private final RectF r = new RectF(), t = new RectF();
-        private final LinearGradient explore, live, input, settings, sheen, sweep, rim;
+        private final LinearGradient explore, live, input, settings, inputScrim, sheen, sweep, rim;
         private final HashMap<Integer, LinearGradient> brands = new HashMap<>();
         private final HashMap<Bitmap, Bitmap[]> logos = new HashMap<>();
         private final PorterDuffColorFilter white = new PorterDuffColorFilter(0xFFFFFFFF, PorterDuff.Mode.SRC_IN);
@@ -419,6 +419,8 @@ final class AppTiles {
             live = new LinearGradient(0, 0, 1, 1, LIVE_A, LIVE_B, Shader.TileMode.CLAMP);
             input = new LinearGradient(0, 0, 1, 1, INPUT_A, INPUT_B, Shader.TileMode.CLAMP);
             settings = new LinearGradient(0, 0, 1, 1, SETTINGS_A, SETTINGS_B, Shader.TileMode.CLAMP);
+            inputScrim = new LinearGradient(0, 0, 0, 1, new int[] {0x00000000, 0x99000000, 0xE6000000},
+                    new float[] {0, 0.55f, 1}, Shader.TileMode.CLAMP);
             sheen = new LinearGradient(0, 0, 0.45f, 0.45f, 0x33FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP);
             sweep = new LinearGradient(0, 0, 1, 1, new int[] {0x00FFFFFF, 0x30FFFFFF, 0x00FFFFFF}, new float[] {0, 0.5f, 1},
                     Shader.TileMode.CLAMP);
@@ -577,7 +579,8 @@ final class AppTiles {
                     c.miniBrand[i] = brandOf(a);
                     float ink = a.item != null ? a.item.logoInk : 0.3f;
                     c.miniLogo[i] = crisp(a.logo, MINI_W * k, MINI_H * k, ink, a.logoScale > 0 ? a.logoScale : 1, 1);
-                } else if (type == T_INPUT || type == T_LIVE || type == T_EXPLORE || type == T_SETTINGS) {
+                } else if ((type == T_INPUT && (a.art == null || a.shader == null))
+                        || type == T_LIVE || type == T_EXPLORE || type == T_SETTINGS) {
                     String s = symbolFor(a, type);
                     c.miniSymbol[i] = symbolSize(s, 22 * k);
                     Symbols.warm(context, s, c.miniSymbol[i]);
@@ -713,16 +716,35 @@ final class AppTiles {
                     Symbols.draw(context, c, cell.symbol, 0, 0, cell.symbolSize, Ui.alpha(CardPainter.INK, alpha / 255f));
                     break;
                 case T_INPUT:
-                case T_SETTINGS: {
-                    gradient(c, cell.type == T_INPUT ? input : settings, r, rad, alpha, true);
-                    Symbols.draw(context, c, cell.symbol, 0, -16 * k, cell.symbolSize, Ui.alpha(CardPainter.INK, alpha / 255f));
-                    inner24.setAlpha(alpha);
-                    c.drawText(cell.inner, 0, cell.inner.length(), -cell.innerW / 2, 28 * k + inner24Cap, inner24);
-                    if (cell.type == T_INPUT && tile.connected) {
+                    if (tile.art != null && tile.shader != null) {
+                        drawArt(c, tile, r, rad, alpha, artDx, 1.04f);
+                        float scrimTop = h * 0.04f;
+                        m.setScale(1, h / 2 - scrimTop);
+                        m.postTranslate(0, scrimTop);
+                        inputScrim.setLocalMatrix(m);
+                        fill.setShader(inputScrim);
+                        fill.setAlpha(alpha);
+                        c.drawRoundRect(r, rad, rad, fill);
+                        fill.setShader(null);
+                        inner24.setAlpha(alpha);
+                        c.drawText(cell.inner, 0, cell.inner.length(), -cell.innerW / 2, h / 2 - 18 * k, inner24);
+                    } else {
+                        gradient(c, input, r, rad, alpha, true);
+                        Symbols.draw(context, c, cell.symbol, 0, -16 * k, cell.symbolSize, Ui.alpha(CardPainter.INK, alpha / 255f));
+                        inner24.setAlpha(alpha);
+                        c.drawText(cell.inner, 0, cell.inner.length(), -cell.innerW / 2, 28 * k + inner24Cap, inner24);
+                    }
+                    if (tile.connected) {
                         fill.setShader(null);
                         fill.setColor(Ui.alpha(CONNECTED, alpha / 255f));
                         c.drawCircle(w / 2 - 13 * k, -h / 2 + 13 * k, 5 * k, fill);
                     }
+                    break;
+                case T_SETTINGS: {
+                    gradient(c, settings, r, rad, alpha, true);
+                    Symbols.draw(context, c, cell.symbol, 0, -16 * k, cell.symbolSize, Ui.alpha(CardPainter.INK, alpha / 255f));
+                    inner24.setAlpha(alpha);
+                    c.drawText(cell.inner, 0, cell.inner.length(), -cell.innerW / 2, 28 * k + inner24Cap, inner24);
                     break;
                 }
                 case T_FOLDER:
@@ -801,8 +823,13 @@ final class AppTiles {
                         }
                         break;
                     }
-                    case T_LIVE:
                     case T_INPUT:
+                        if (a.art != null && a.shader != null) {
+                            drawArt(c, a, t, mr, alpha, 0, 1);
+                            break;
+                        }
+                        // fall through to symbol fallback
+                    case T_LIVE:
                     case T_EXPLORE:
                     case T_SETTINGS: {
                         int type = cell.miniType[i];

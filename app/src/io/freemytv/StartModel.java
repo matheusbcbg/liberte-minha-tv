@@ -380,7 +380,11 @@ final class StartModel {
         }
         if (HomeLayout.isInput(key)) {
             String symbol = it.symbol != null ? it.symbol : "hdmi";
-            return new Tile(key, it.label, null, it, null, null, null, 1, 0, symbol, INPUT_COLOR, null, true, it.connected, null);
+            Bitmap art = it.tile;
+            Object[] w = wash(key, art);
+            Bitmap blur = (Bitmap) w[1];
+            int color = it.brand != 0 ? it.brand : (Integer) w[2];
+            return new Tile(key, it.label, null, it, art, it.tileShader, null, 1, it.brand, symbol, color, blur, true, it.connected, null);
         }
         Bitmap art = it.tile;
         Object[] w = wash(key, art);
