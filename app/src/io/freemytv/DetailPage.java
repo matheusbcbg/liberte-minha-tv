@@ -43,7 +43,8 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
     private int episodesSeason = -1;
     private Tmdb.Ticket ticket, seasonTicket;
     private int zone = Z_BUTTONS, button;
-    private boolean built, linksAsked, ratingsAsked, failed, quiet;
+    private boolean built, linksAsked, failed, quiet;
+    private String ratingsAskedKey;
     private final ArrayList<Btn> buttons = new ArrayList<>();
     private final RectF rect = new RectF();
     private final Runnable links = ExploreView.guard(host, "links", this::lookupLinks);
@@ -172,12 +173,12 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
     private void lookupRatings() {
         ExploreModel.Details d = details;
         String rKey = ratingsKey();
-        if (ratingsAsked || d == null || rKey == null) return;
+        if (d == null || rKey == null || rKey.equals(ratingsAskedKey)) return;
         try {
             TitleRatings r = TitleRatings.get(context());
             int seasonsCount = d.seasonList == null ? 0 : d.seasonList.length;
             if (r == null || !r.wanted(rKey, kind == ExploreModel.TV, seasonsCount)) return;
-            ratingsAsked = true;
+            ratingsAskedKey = rKey;
             final int gen = generation;
             ExploreModel.Title t = d.t;
             String[] cast = new String[d.cast == null ? 0 : Math.min(10, d.cast.length)];
@@ -185,7 +186,7 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
             r.lookup(rKey, d.imdbId, kind == ExploreModel.TV, seasonsCount, t == null ? 0 : t.year,
                     t == null ? null : t.title, t == null ? null : t.original, cast, Tmdb.NOW, () -> {
                 String kNow = ratingsKey();
-                if (stale(gen) || details == null || kNow == null || r.cached(kNow) == null) return;
+                if (stale(gen) || details == null || kNow == null || !kNow.equals(rKey) || r.cached(kNow) == null) return;
                 Btn was = button >= 0 && button < buttons.size() ? buttons.get(button) : null;
                 makeButtons();
                 if (was != null) refocus(was);
@@ -519,15 +520,18 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
     }
 
     private void updateSeasonScores() {
-        if (seasonsRow == null) return;
-        Ratings r = cachedRatings();
-        if (r == null) return;
+        if (updateSeasonScores(seasonsRow, cachedRatings())) stack.rowChanged(seasonsRow);
+    }
+
+    static boolean updateSeasonScores(Row seasonsRow, Ratings r) {
+        if (seasonsRow == null || r == null) return false;
         boolean changed = false;
         for (int i = 0; i < seasonsRow.count; i++) {
             Card c = seasonsRow.cards[i];
             if (c != null && c.type == Card.SEASON && applySeasonScore(c, r, c.id)) changed = true;
         }
-        if (changed) stack.rowChanged(seasonsRow);
+        if (changed) seasonsRow.version++;
+        return changed;
     }
 
     private void setCards(Row r, List<Card> cards) {
@@ -951,10 +955,12 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
 
     @Override void reload() {
         if (details != null) {
+            ratingsAskedKey = null;
             makeButtons();
             header.prepare();
             makeRows();
             settleFocus();   // the buttons may have changed under the focus
+            lookupRatings();
         } else if (failed) {
             failed = false;
             final int gen = generation;

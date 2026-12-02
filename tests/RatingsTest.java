@@ -195,6 +195,15 @@ public final class RatingsTest {
                 row("startyear=\"2026\" tomatometerscore=\"70\"", "https://www.rottentomatoes.com/tv/blade_runner_2099", "Blade Runner 2099 (2026)"));
         check(Ratings.rtFind(titled2099, true, 2026, "Blade Runner 2099").score == 70, "parenthesized year stripped");
         check(Ratings.rtFind(titled2099, true, 2026, "Blade Runner") == null, "2099 not stripped from Blade Runner 2099");
+        String multiQualifiers = section("tvSeries",
+                row("startyear=\"2026\" tomatometerscore=\"72\"", "https://www.rottentomatoes.com/tv/blade_runner_2099", "Blade Runner 2099: Limited Series (2026)&nbsp;"));
+        check(Ratings.rtFind(multiQualifiers, true, 2026, "Blade Runner 2099").score == 72, "multiple trailing series qualifiers and nbsp stripped");
+        String emptyScorecardWithRelated = "<media-scorecard><rt-text slot=\"criticsScore\" size=\"1.5\"></rt-text></media-scorecard>"
+                + "<section><tile-dynamic tomatometerscore=\"95\"><rt-text slot=\"critics-score\">95%</rt-text></tile-dynamic></section>"
+                + "<tile-season slot=\"tile\" href=\"/tv/the_rookie/s01\"><rt-text slot=\"critics-score\">68%</rt-text></tile-season>";
+        check(Ratings.rtSeriesScore(emptyScorecardWithRelated) < 0, "empty media-scorecard does not steal related tile score");
+        int[] fallbackSeason = Ratings.rtSeason(emptyScorecardWithRelated);
+        check(fallbackSeason != null && fallbackSeason[0] == 1 && fallbackSeason[1] == 68, "season fallback still works with related tiles");
 
         // 3. Cache key & OMDb fallback when TMDB lacks imdb_id.
         check("tt18224594".equals(Ratings.cacheKey("tt18224594", true, 171802)), "valid imdbId used as cache key");

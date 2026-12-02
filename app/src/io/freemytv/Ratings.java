@@ -202,7 +202,7 @@ final class Ratings {
     private static final Pattern NAME = Pattern.compile("<a\\b([^>]*data-qa=\"info-name\"[^>]*)>(.*?)</a>", Pattern.DOTALL);
     private static final Pattern RT_PAGE = Pattern.compile("^https://www\\.rottentomatoes\\.com/(m|tv)/[A-Za-z0-9_-]+/?$");
     private static final Pattern RT_SERIES_SUFFIX = Pattern.compile(
-            "(?iu)(?:\\s*[:\\-–—]\\s*(?:limited series|miniseries|mini-series|season\\s+\\d+)|\\s*\\((?:limited series|miniseries|mini-series|(?:19|20)\\d\\d)\\))\\s*$");
+            "(?iu)(?:\\s*[:\\-–—]\\s*(?:limited series|miniseries|mini-series|season\\s+\\d+)|\\s*\\((?:limited series|miniseries|mini-series|(?:19|20)\\d\\d)\\))+\\s*$");
 
     /** RT shows at most this many titles per list: a full one may have cut the right title off. */
     private static final int RT_LIST = 10;
@@ -253,7 +253,8 @@ final class Ratings {
                 if (tv && y < 0) y = yearOf(at.get("releaseyear"));
                 String rawName = a.group(2);
                 String plainName = plain(rawName);
-                String strippedName = plain(RT_SERIES_SUFFIX.matcher(rawName.replaceAll("<[^>]*>", " ").trim()).replaceFirst(""));
+                String strippedName = plain(RT_SERIES_SUFFIX.matcher(
+                        rawName.replaceAll("<[^>]*>", " ").replace("&nbsp;", " ").trim()).replaceFirst(""));
                 if (!wanted.contains(plainName) && !(tv && !strippedName.isEmpty() && wanted.contains(strippedName))) {
                     // Another name (RT calls Kalki 2898 AD "KALKI"): the same year and two of the same cast.
                     if (year > 0 && y == year && shared(at.get("cast"), people) >= 2) {
@@ -306,6 +307,9 @@ final class Ratings {
     private static final Pattern SEASON_TILE = Pattern.compile(
             "<tile-season\\b[^>]*href=\"(?:https://www\\.rottentomatoes\\.com)?/tv/[A-Za-z0-9_-]+/s(\\d{1,3})/?(?:\\?[^\"]*)?\"[^>]*>(.*?)</tile-season>", Pattern.DOTALL);
     private static final Pattern SEASON_SCORE = Pattern.compile("slot=\"critics(?:-score|Score)\"[^>]*>(?:\\s|<[^>]+>)*(\\d{1,3})%");
+    private static final Pattern MEDIA_SCORECARD = Pattern.compile("<media-scorecard\\b([^>]*)>(.*?)</media-scorecard>", Pattern.DOTALL);
+    private static final Pattern SCORE_BOARD = Pattern.compile("<score-board\\b([^>]*)>(.*?)</score-board>", Pattern.DOTALL);
+    private static final Pattern RT_TILE_OR_ROW = Pattern.compile("<(?:tile-[a-z-]+|search-page-media-row)\\b[^>]*>.*?</(?:tile-[a-z-]+|search-page-media-row)>", Pattern.DOTALL);
     private static final Pattern SERIES_SCORE_TAG = Pattern.compile("slot=\"critics(?:-score|Score)\"[^>]*>(?:\\s|<[^>]+>)*(\\d{1,3})%");
     private static final Pattern SERIES_SCORE_ATTR = Pattern.compile("tomatometer-?score=\"(\\d{1,3})\"");
     private static final Pattern SERIES_SCORE_JSON = Pattern.compile("\"aggregateRating\"\\s*:\\s*\\{[^}]*\"ratingValue\"\\s*:\\s*\"?(\\d{1,3})(?![.\\d])\"?");
@@ -328,19 +332,38 @@ final class Ratings {
     static int rtSeriesScore(String html) {
         if (html == null || html.isEmpty()) return -1;
         String stripped = SEASON_TILE.matcher(html).replaceAll("");
-        Matcher m = SERIES_SCORE_TAG.matcher(stripped);
-        if (m.find()) {
-            int score = Integer.parseInt(m.group(1));
-            if (score <= 100) return score;
-        }
-        Matcher attr = SERIES_SCORE_ATTR.matcher(stripped);
-        if (attr.find()) {
-            int score = Integer.parseInt(attr.group(1));
-            if (score <= 100) return score;
+        Matcher sc = MEDIA_SCORECARD.matcher(stripped);
+        if (sc.find()) {
+            int score = scorecardScore(sc.group(1), sc.group(2));
+            if (score >= 0) return score;
+        } else {
+            Matcher sb = SCORE_BOARD.matcher(stripped);
+            if (sb.find()) {
+                int score = scorecardScore(sb.group(1), sb.group(2));
+                if (score >= 0) return score;
+            } else {
+                String clean = RT_TILE_OR_ROW.matcher(stripped).replaceAll("");
+                int score = scorecardScore(clean, clean);
+                if (score >= 0) return score;
+            }
         }
         Matcher json = SERIES_SCORE_JSON.matcher(stripped);
         if (json.find()) {
             int score = Integer.parseInt(json.group(1));
+            if (score <= 100) return score;
+        }
+        return -1;
+    }
+
+    private static int scorecardScore(String attrText, String bodyText) {
+        Matcher m = SERIES_SCORE_TAG.matcher(bodyText);
+        if (m.find()) {
+            int score = Integer.parseInt(m.group(1));
+            if (score <= 100) return score;
+        }
+        Matcher attr = SERIES_SCORE_ATTR.matcher(attrText + " " + bodyText);
+        if (attr.find()) {
+            int score = Integer.parseInt(attr.group(1));
             if (score <= 100) return score;
         }
         return -1;
