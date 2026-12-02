@@ -193,6 +193,13 @@ final class TitleRatings {
         if (onDone != null) Safe.post(main, "ratings", onDone);
     }
 
+    /** Reloads the cache file on Safe.IO if another process updated it; onChanged runs on main only when it changed. */
+    void sync(Runnable onChanged) {
+        Safe.IO.execute(Safe.wrap("ratings sync", () -> {
+            if (readIfChanged() && onChanged != null) done(onChanged);
+        }));
+    }
+
     // MARK: - Worker
 
     private static final class Refused extends IOException {
@@ -441,13 +448,17 @@ final class TitleRatings {
         if (keySaved) write();   // a key saved before the file was read: its old refusal is gone for good
     }
 
-    private synchronized void readIfChanged() {
+    private synchronized boolean readIfChanged() {
         if (!loaded) {
             read();
-            return;
+            return fileMtime != 0;
         }
         long m = file.isFile() ? file.lastModified() : 0;
-        if (m != 0 && m != fileMtime) readFile();
+        if (m != 0 && m != fileMtime) {
+            readFile();
+            return true;
+        }
+        return false;
     }
 
     private void readFile() {

@@ -197,6 +197,7 @@ final class TopShelfView {
         for (int i = 0; keep != null && i < n; i++) if (keep.equals(titles[i].key())) index = i;
         hero.setIndex(index, false);
         if (template != TopShelfFeed.CAROUSEL || !key.equals(this.key)) switchTo(TopShelfFeed.CAROUSEL, key, animate);
+        syncCarouselRatings(key);
         heroButtonFocus();
         backdrop.show(titles[hero.index()].backdrop, animate);
         wantNext();
@@ -832,9 +833,31 @@ final class TopShelfView {
         scheduleAdvance(ADVANCE_MS);
         if (template == TopShelfFeed.UP_NEXT) wantCards();
         else if (template == TopShelfFeed.CAROUSEL && key != null) {
+            syncCarouselRatings(key);
             for (int i = 0; i < items.length; i++) {
                 if (items[i] != null && items[i].details != null) carouselRating(key, i, items[i], items[i].details);
             }
+        }
+    }
+
+    private void syncCarouselRatings(final String forKey) {
+        if (forKey == null) return;
+        try {
+            TitleRatings tr = TitleRatings.get(context);
+            if (tr == null) return;
+            tr.sync(() -> {
+                try {
+                    if (template != TopShelfFeed.CAROUSEL || !forKey.equals(key)) return;
+                    for (int i = 0; i < items.length; i++) {
+                        if (items[i] != null && items[i].details != null) carouselRating(forKey, i, items[i], items[i].details);
+                    }
+                    host.wake();
+                } catch (RuntimeException e) {
+                    host.fault("shelf ratings", e);
+                }
+            });
+        } catch (RuntimeException e) {
+            host.fault("shelf ratings", e);
         }
     }
 

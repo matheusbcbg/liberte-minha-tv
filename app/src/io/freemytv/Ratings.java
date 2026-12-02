@@ -465,14 +465,33 @@ final class Ratings {
         return m.matches() ? Integer.parseInt(m.group(1)) : -1;
     }
 
+    private static final Pattern NUM_ENTITY = Pattern.compile("&#(?:[xX]([0-9A-Fa-f]+)|(\\d+));");
+
     private static String decodeEntities(String s) {
-        return s.replace("&amp;", "&").replace("&quot;", "\"")
-                .replace("&#39;", "'").replace("&#x27;", "'").replace("&apos;", "'")
-                .replace("&rsquo;", "'").replace("&#8217;", "'").replace("&#x2019;", "'")
-                .replace("&lsquo;", "'").replace("&#8216;", "'").replace("&#x2018;", "'")
-                .replace("&nbsp;", " ").replace("&#160;", " ").replace("&#xA0;", " ").replace("&#xa0;", " ").replace('\u00A0', ' ')
-                .replace("&ndash;", "-").replace("&#8211;", "-").replace("&#x2013;", "-")
-                .replace("&mdash;", "-").replace("&#8212;", "-").replace("&#x2014;", "-");
+        if (s.indexOf('&') < 0) return s.replace('\u00A0', ' ');
+        s = s.replace("&amp;", "&").replace("&quot;", "\"").replace("&apos;", "'")
+                .replace("&rsquo;", "'").replace("&lsquo;", "'")
+                .replace("&ldquo;", "\"").replace("&rdquo;", "\"")
+                .replace("&nbsp;", " ").replace('\u00A0', ' ')
+                .replace("&ndash;", "-").replace("&mdash;", "-")
+                .replace("&hellip;", "...");
+        if (s.indexOf("&#") < 0) return s;
+        Matcher m = NUM_ENTITY.matcher(s);
+        if (!m.find()) return s;
+        StringBuffer sb = new StringBuffer(s.length());
+        do {
+            String hex = m.group(1), rep = null;
+            try {
+                int cp = Integer.parseInt(hex != null ? hex : m.group(2), hex != null ? 16 : 10);
+                if (cp == 0xA0) rep = " ";
+                else if (cp >= 0x20 && cp <= 0x10FFFF && (cp < 0xD800 || cp > 0xDFFF)) {
+                    rep = new String(Character.toChars(cp));
+                }
+            } catch (NumberFormatException ignored) {}
+            m.appendReplacement(sb, rep == null ? "" : Matcher.quoteReplacement(rep));
+        } while (m.find());
+        m.appendTail(sb);
+        return sb.toString();
     }
 
     /** A name to compare: entities decoded, no accents, lowercase, words of letters and digits. */

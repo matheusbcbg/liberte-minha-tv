@@ -972,6 +972,20 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
             header.prepare();
             makeRows();
             settleFocus();   // the buttons may have changed under the focus
+            try {
+                TitleRatings tr = TitleRatings.get(context());
+                if (tr != null) {
+                    final int gen = generation;
+                    tr.sync(() -> {
+                        if (stale(gen) || details == null) return;
+                        ratingsAskedKey = null;
+                        refreshRatings();
+                        lookupRatings();
+                    });
+                }
+            } catch (RuntimeException e) {
+                Safe.log("ratings", e);
+            }
             lookupRatings();
         } else if (failed) {
             failed = false;

@@ -214,9 +214,20 @@ public final class RatingsTest {
         hit = Ratings.rtFind(movieEntities, false, 2026, "Blade Runner Next");
         check(hit != null && hit.score == 85, "movie title with numeric nbsp entity matched");
         String apostropheSeries = section("tvSeries",
-                row("startyear=\"2013\" tomatometerscore=\"95\"", "https://www.rottentomatoes.com/tv/marvels_agents_of_shield", "Marvel&#8217;s Agents of S.H.I.E.L.D."));
+                row("startyear=\"2013\" tomatometerscore=\"95\"", "https://www.rottentomatoes.com/tv/marvels_agents_of_shield", "Marvel&#8217;s Agents of S.H.I.E.L.D.")
+                + row("startyear=\"2026\" tomatometerscore=\"81\"", "https://www.rottentomatoes.com/tv/blade_runner_s", "Blade Runner&#039;s Echo"));
         hit = Ratings.rtFind(apostropheSeries, true, 2013, "Marvel's Agents of S.H.I.E.L.D.");
         check(hit != null && hit.score == 95, "series title with curly apostrophe entity matched");
+        hit = Ratings.rtFind(apostropheSeries, true, 2026, "Blade Runner's Echo");
+        check(hit != null && hit.score == 81, "zero-padded &#039; entity decoded cleanly");
+        String unicodeAndQuotes = section("movie",
+                row("release-year=\"2001\" tomatometer-score=\"97\"", "https://www.rottentomatoes.com/m/amelie", "Am&#233;lie")
+                + row("release-year=\"2026\" tomatometer-score=\"84\"", "https://www.rottentomatoes.com/m/quoted", "&ldquo;Blade Runner&rdquo;&hellip;"));
+        hit = Ratings.rtFind(unicodeAndQuotes, false, 2001, "Amélie");
+        check(hit != null && hit.score == 97, "numeric accent entity &#233; decoded");
+        hit = Ratings.rtFind(unicodeAndQuotes, false, 2026, "Blade Runner");
+        check(hit != null && hit.score == 84, "curly quote and ellipsis entities decoded");
+        check("bad".equals(Ratings.plain("bad&#99999999;&#xD800;")), "out-of-range and surrogate numeric entities ignored safely");
         String emptyScorecardWithRelated = "<media-scorecard><rt-text slot=\"criticsScore\" size=\"1.5\"></rt-text></media-scorecard>"
                 + "<section><tile-dynamic tomatometerscore=\"95\"><rt-text slot=\"critics-score\">95%</rt-text></tile-dynamic></section>"
                 + "<tile-season slot=\"tile\" href=\"/tv/the_rookie/s01\"><rt-text slot=\"critics-score\">68%</rt-text></tile-season>";
