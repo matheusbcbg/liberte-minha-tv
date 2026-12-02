@@ -337,6 +337,7 @@ final class SetHomePages {
                         : (top ? Ui.tr("OK adds it at the end of the top.") : Ui.tr("OK adds it at the end of the shelf.")));
                 // Only to add it: a button already at the top can still move or go (SA:1155-1162).
                 r.need = !top || place >= 0 ? null
+                        : HomeApps.TOP_VOICE.equals(key) ? Capabilities.NEED_VOICE
                         : HomeApps.TOP_LIVE.equals(key) ? Capabilities.NEED_LIVE_TV
                         : HomeApps.TOP_STORE.equals(key) ? Capabilities.NEED_APP_STORE : null;
             });

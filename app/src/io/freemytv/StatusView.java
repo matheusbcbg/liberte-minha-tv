@@ -31,15 +31,18 @@ import android.view.View;
 import java.util.concurrent.ThreadPoolExecutor;
 
 /**
- * Início's status row, top right, never scrolled: right to left, the round Control Center button, the clock (its box
- * reserved for "88:88", so nothing moves when the minute changes), the weather, the date, then only when active the
- * sleep timer, what's playing and the status icons. Every text is made and measured on the minute tick or when its
- * data changes (update), never while drawing. A View at Pos(900, 40, 980, 96): x 900..1880, y 40..136.
+ * Início's status row, top right, never scrolled: right to left, the round Control Center button, the Voice search mic
+ * button (where the TV has a speech recognizer), the clock (its box reserved for "88:88", so nothing moves when the
+ * minute changes), the weather, the date, then only when active the sleep timer, what's playing and the status icons.
+ * Every text is made and measured on the minute tick or when its data changes (update), never while drawing. A View at
+ * Pos(900, 40, 980, 96): x 900..1880, y 40..136.
  */
 final class StatusView extends View {
     // Local coordinates (the 1920×1080 layout minus the view's origin, times k).
-    private static final float LEFT = 900, TOP = 40, CY = 48, BUTTON_CX = 908, BUTTON_R = 32, CLOCK_RIGHT = 852, GAP = 28,
+    private static final float LEFT = 900, TOP = 40, CY = 48, MIC_CX = 828, BUTTON_CX = 908, BUTTON_R = 32,
+            CLOCK_RIGHT_VOICE = 772, CLOCK_RIGHT = 852, GAP = 28,
             SYMBOL_CC = 28, SYMBOL_WEATHER = 30, SYMBOL_SLEEP = 26, ICON = 25, ICON_GAP = 22, PLAYING_W = 260;
+    private static volatile Boolean voiceSupported;
 
     private final StartHost host;
     private final HomeData data;
@@ -52,15 +55,15 @@ final class StatusView extends View {
     private final String ccSymbol;
     private final LinearGradient rimShader;
     private final RectF rect = new RectF();
-    private final Spring focus = new Spring(0.26f, 0.85f, 0);
+    private final Spring micFocus = new Spring(0.26f, 0.85f, 0), focus = new Spring(0.26f, 0.85f, 0);
 
     // What's drawn, made in update() (and setPlaying): texts, their widths and where they start (local x).
     private String clockText = "", dateText = "", tempText, weatherSymbol, sleepText, playingTitle, playingText;
     private float clockW, dateX, tempX, weatherSymbolX, sleepX, sleepSymbolX, playingX, barsX;
     private final String[] icons = new String[3];
     private final float[] iconX = new float[3], iconSize = new float[3];
-    private int iconCount;
-    private boolean overPhoto, resumed, focused;
+    private int iconCount, focusIndex;
+    private boolean overPhoto, resumed, focused, voiceShown;
     private int textGen = -1;
 
     // Status icons (Prefs.statusIcons): Wi-Fi or Ethernet, Bluetooth audio, a mounted drive. Listened to only while on.
@@ -102,9 +105,13 @@ final class StatusView extends View {
         rimShader = new LinearGradient(0, -BUTTON_R * k, 0, BUTTON_R * k, 0x40FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP);
         rim.setShader(rimShader);
         ccSymbol = Symbols.get(c, "toggle") != null ? "toggle" : "settings";
+        Symbols.warm(c, "mic", SYMBOL_CC * k);
+        Symbols.warm(c, "mic", SYMBOL_CC * k * 1.10f);
         Symbols.warm(c, ccSymbol, SYMBOL_CC * k);
         Symbols.warm(c, ccSymbol, SYMBOL_CC * k * 1.10f);
         Symbols.warm(c, "bedtime", SYMBOL_SLEEP * k);
+        Boolean vs = voiceSupported;
+        if (vs != null) voiceShown = vs;
         ConnectivityManager cm = null;
         try {
             cm = c.getSystemService(ConnectivityManager.class);
@@ -125,28 +132,57 @@ final class StatusView extends View {
         return false;
     }
 
-    void setFocused(boolean f) {
-        if (f == focused) return;
-        focused = f;
-        focus.target = f ? 1 : 0;
+    int buttonCount() {
+        return voiceShown ? 2 : 1;
+    }
+
+    boolean isVoice(int index) {
+        return voiceShown && index == 0;
+    }
+
+    int focusIndex() {
+        return Math.max(0, Math.min(buttonCount() - 1, focusIndex));
+    }
+
+    void setFocusIndex(int index) {
+        int clamped = Math.max(0, Math.min(buttonCount() - 1, index));
+        if (clamped == focusIndex && focused) return;
+        focusIndex = clamped;
+        retargetFocus();
         host.wake();
     }
 
-    /** The Control Center button on screen, at its resting size. */
-    boolean buttonRect(RectF out) {
+    void setFocused(boolean f) {
+        if (f == focused) return;
+        focused = f;
+        if (f) focusIndex = Math.max(0, Math.min(buttonCount() - 1, focusIndex));
+        retargetFocus();
+        host.wake();
+    }
+
+    private void retargetFocus() {
+        int idx = focusIndex();
+        micFocus.target = focused && isVoice(idx) ? 1 : 0;
+        focus.target = focused && !isVoice(idx) ? 1 : 0;
+    }
+
+    /** Status button `index` on screen, at its resting size. */
+    boolean buttonRect(int index, RectF out) {
+        if (index < 0 || index >= buttonCount()) return false;
         float left = getLeft() + getTranslationX(), top = getTop() + getTranslationY();
         if (getWidth() == 0) {
             left = LEFT * k;
             top = TOP * k;
         }
-        out.set(left + (BUTTON_CX - BUTTON_R) * k, top + (CY - BUTTON_R) * k, left + (BUTTON_CX + BUTTON_R) * k,
+        float cx = isVoice(index) ? MIC_CX : BUTTON_CX;
+        out.set(left + (cx - BUTTON_R) * k, top + (CY - BUTTON_R) * k, left + (cx + BUTTON_R) * k,
                 top + (CY + BUTTON_R) * k);
         return true;
     }
 
-    /** "Central de controle, 14:32" (made on focus changes by StartView, not in draw). */
-    String a11yText() {
-        return Ui.trf("Control Center, {time}", "time", clockText);
+    /** "Busca por voz", or "Central de controle, 14:32" (made on focus changes by StartView, not in draw). */
+    String a11yText(int index) {
+        return isVoice(index) ? Ui.tr("Voice search") : Ui.trf("Control Center, {time}", "time", clockText);
     }
 
     /** Clock, date, weather, sleep and status icons: the texts again, measured, then one redraw. Main thread. */
@@ -204,7 +240,8 @@ final class StatusView extends View {
     private void layoutRow() {
         float reserve = clock.measureText(Ui.h24() ? "88:88" : "88:88 PM");
         clockW = Math.max(reserve, clock.measureText(clockText));
-        float x = CLOCK_RIGHT * k - clockW - GAP * k;
+        float clockRight = voiceShown ? CLOCK_RIGHT_VOICE : CLOCK_RIGHT;
+        float x = clockRight * k - clockW - GAP * k;
         if (tempText != null) {
             float tw = meta.measureText(tempText), sw = Symbols.width(getContext(), weatherSymbol, SYMBOL_WEATHER * k);
             tempX = x - tw;
@@ -259,7 +296,9 @@ final class StatusView extends View {
     }
 
     boolean step(float dt) {
-        if (!focus.step(dt)) return false;
+        boolean busy = focus.step(dt);
+        busy |= micFocus.step(dt);
+        if (!busy) return false;
         invalidate();
         return true;
     }
@@ -268,9 +307,26 @@ final class StatusView extends View {
 
     void resume() {
         resumed = true;
+        checkVoice();
         update();
         schedule();
         startDevices();
+    }
+
+    private void checkVoice() {
+        final Context app = getContext().getApplicationContext();
+        DEVICES.execute(Safe.wrap("status voice", () -> {
+            final boolean has = ExploreView.hasVoice(app);
+            voiceSupported = has;
+            Safe.post(handler, "status voice", () -> {
+                if (has == voiceShown) return;
+                if (focused && has) focusIndex = 1;
+                voiceShown = has;
+                retargetFocus();
+                changed();
+                host.a11yChanged();
+            });
+        }));
     }
 
     void pause() {
@@ -450,21 +506,10 @@ final class StatusView extends View {
     private void draw0(Canvas c) {
         Context ctx = getContext();
         float cy = CY * k;
-        // The Control Center button: PILL with a faint rim, or FOCUS (scale 1.10) when focused.
-        float f = Ui.clamp(focus.value), s = 1 + 0.10f * focus.value;
-        float cx = BUTTON_CX * k, r = BUTTON_R * k * s;
-        fill.setColor(CardPainter.blend(CardPainter.PILL, CardPainter.FOCUS, f));
-        c.drawCircle(cx, cy, r, fill);
-        if (f < 0.99f) {
-            rim.setAlpha(Math.round(255 * (1 - f)));
-            c.save();
-            c.translate(cx, cy);
-            c.drawCircle(0, 0, r - 0.75f * k, rim);
-            c.restore();
-        }
-        Symbols.draw(ctx, c, ccSymbol, cx, cy, SYMBOL_CC * k * (f > 0.5f ? 1.10f : 1), CardPainter.blend(CardPainter.INK, CardPainter.FOCUS_TEXT, f));
+        if (voiceShown) drawButton(ctx, c, MIC_CX * k, cy, micFocus.value, "mic");
+        drawButton(ctx, c, BUTTON_CX * k, cy, focus.value, ccSymbol);
         // The clock, right-aligned in its reserved box.
-        c.drawText(clockText, CLOCK_RIGHT * k, cy + clockHalf, clock);
+        c.drawText(clockText, (voiceShown ? CLOCK_RIGHT_VOICE : CLOCK_RIGHT) * k, cy + clockHalf, clock);
         if (tempText != null) {
             Symbols.draw(ctx, c, weatherSymbol, weatherSymbolX, cy, SYMBOL_WEATHER * k, CardPainter.META);
             c.drawText(tempText, tempX, cy + metaHalf, meta);
@@ -479,5 +524,21 @@ final class StatusView extends View {
             c.drawText(playingText, playingX, cy + smallHalf, small);
         }
         for (int i = 0; i < iconCount; i++) Symbols.draw(ctx, c, icons[i], iconX[i], cy, iconSize[i], Ui.alpha(CardPainter.INK, 0.85f));
+    }
+
+    private void drawButton(Context ctx, Canvas c, float cx, float cy, float focusVal, String symbol) {
+        // PILL with a faint rim, or FOCUS (scale 1.10) when focused.
+        float f = Ui.clamp(focusVal), s = 1 + 0.10f * focusVal;
+        float r = BUTTON_R * k * s;
+        fill.setColor(CardPainter.blend(CardPainter.PILL, CardPainter.FOCUS, f));
+        c.drawCircle(cx, cy, r, fill);
+        if (f < 0.99f) {
+            rim.setAlpha(Math.round(255 * (1 - f)));
+            c.save();
+            c.translate(cx, cy);
+            c.drawCircle(0, 0, r - 0.75f * k, rim);
+            c.restore();
+        }
+        Symbols.draw(ctx, c, symbol, cx, cy, SYMBOL_CC * k * (f > 0.5f ? 1.10f : 1), CardPainter.blend(CardPainter.INK, CardPainter.FOCUS_TEXT, f));
     }
 }

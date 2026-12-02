@@ -24,6 +24,8 @@ public final class ExploreActivity extends Activity {
     static final String EXTRA_QUERY = "io.freemytv.explore.QUERY";
     /** The remote's mic on one of our screens (RemoteKeys): Buscar, listening. */
     static final String EXTRA_ASK = "io.freemytv.explore.ASK";
+    /** Words as if spoken (Secrets.call from adb only; ExploreActivity is unexported). */
+    static final String EXTRA_SAID = "io.freemytv.explore.SAID";
     static final int REQUEST_VOICE = 41, REQUEST_WATCH = 42;
     private static final Pattern TARGET = Pattern.compile("^(page:[a-z]{3,10}|(movie|tv)/\\d{1,9})$");
     /** Stopped this long, Explore closes itself (the next open starts fresh and small). */
@@ -40,13 +42,19 @@ public final class ExploreActivity extends Activity {
     private long stoppedAt;
 
     /**
-     * target: null or "" → Início; "page:<home|movies|shows|docs|animation|services|search>"; "<movie|tv>/<1-9 digits>"
-     * → detail (fromHome). Anything else is ignored.
+     * target: null or "" → Início; "ask" → Buscar, listening; "page:<home|movies|shows|docs|animation|services|search>";
+     * "<movie|tv>/<1-9 digits>" → detail (fromHome). Anything else is ignored.
      */
     static Intent intentFor(Context c, String target) {
+        if ("ask".equals(target)) return askIntent(c);
         Intent i = new Intent(c, ExploreActivity.class);
         if (target != null && TARGET.matcher(target).matches()) i.putExtra(EXTRA_TARGET, target);
         return i;
+    }
+
+    /** Buscar, listening (voice search / Gemini). */
+    static Intent askIntent(Context c) {
+        return new Intent(c, ExploreActivity.class).putExtra(EXTRA_ASK, true);
     }
 
     /** Buscar with these words (Links.query cleans them again on arrival). */
@@ -73,6 +81,19 @@ public final class ExploreActivity extends Activity {
             return i.getBooleanExtra(EXTRA_ASK, false);
         } catch (RuntimeException e) {   // a malformed extras bundle
             return false;
+        }
+    }
+
+    private static String said(Intent i) {
+        if (i == null) return null;
+        try {
+            String s = i.getStringExtra(EXTRA_SAID);
+            if (s == null) return null;
+            s = s.trim();
+            if (s.length() > SearchPage.MAX_SPOKEN) s = s.substring(0, SearchPage.MAX_SPOKEN).trim();
+            return s.length() >= 2 ? s : null;
+        } catch (RuntimeException e) {
+            return null;
         }
     }
 
@@ -104,8 +125,9 @@ public final class ExploreActivity extends Activity {
             }
         });
         if (savedInstanceState == null) {
-            String q = query(getIntent());
-            if (ask(getIntent())) view.ask();   // straight to Buscar, listening
+            String s = said(getIntent()), q = query(getIntent());
+            if (s != null) view.askText(s);
+            else if (ask(getIntent())) view.ask();   // straight to Buscar, listening
             else if (q != null) view.searchFor(q);   // straight to Buscar: Início isn't built first
             else view.route(target(getIntent()), false);
         }
@@ -114,8 +136,9 @@ public final class ExploreActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        String q = query(intent);
-        if (ask(intent)) view.ask();
+        String s = said(intent), q = query(intent);
+        if (s != null) view.askText(s);
+        else if (ask(intent)) view.ask();
         else if (q != null) view.searchFor(q);
         else view.route(target(intent), true);
     }

@@ -385,6 +385,7 @@ final class StartView extends ViewGroup implements Choreographer.FrameCallback, 
         handler.removeCallbacks(dwell);
         zone = Z_GRID;
         statusFrom = Z_GRID;
+        status.setFocusIndex(0);
         status.setFocused(false);
         int was = grid.focus;
         grid.focus = grid.size() > 0 ? 0 : -1;
@@ -1184,7 +1185,16 @@ final class StartView extends ViewGroup implements Choreographer.FrameCallback, 
                 break;
             }
             case Z_STATUS:
-                if (dy > 0) fromStatus();
+                if (dy > 0) {
+                    fromStatus();
+                } else if (dx != 0) {
+                    int next = Math.max(0, Math.min(status.buttonCount() - 1, status.focusIndex() + dx));
+                    if (next != status.focusIndex()) {
+                        status.setFocusIndex(next);
+                        click.move();
+                        spoken.focusMoved();
+                    }
+                }
                 break;
             default:
                 moveGrid(dx, dy);
@@ -1329,7 +1339,7 @@ final class StartView extends ViewGroup implements Choreographer.FrameCallback, 
         wake();
         switch (zone) {
             case Z_STATUS:
-                openControlCenter();
+                activateStatus(status.focusIndex());
                 break;
             case Z_SHELF:
                 topShelf.activate();
@@ -1347,6 +1357,15 @@ final class StartView extends ViewGroup implements Choreographer.FrameCallback, 
                 openTile(grid.tile(i), tmp);
                 break;
             }
+        }
+    }
+
+    private void activateStatus(int i) {
+        if (status.isVoice(i)) {
+            if (!status.buttonRect(i, tmp)) tmp.set(getWidth() / 2f, getHeight() / 2f, getWidth() / 2f + 1, getHeight() / 2f + 1);
+            openItem(HomeApps.voice(), tmp);
+        } else {
+            openControlCenter();
         }
     }
 
@@ -2141,7 +2160,7 @@ final class StartView extends ViewGroup implements Choreographer.FrameCallback, 
                 } else if (folder.isOpen()) {
                     for (int i = 0; i < folder.grid.size(); i++) out.add(id(G_FOLDER, i));
                 } else {
-                    out.add(id(G_STATUS, 0));
+                    for (int i = 0; i < status.buttonCount(); i++) out.add(id(G_STATUS, i));
                     if (topShelf.focusable()) for (int i = 0; i < topShelf.a11yCount(); i++) out.add(id(G_SHELF, i));
                     for (int i = 0; i < grid.size(); i++) out.add(id(G_GRID, i));
                 }
@@ -2159,7 +2178,7 @@ final class StartView extends ViewGroup implements Choreographer.FrameCallback, 
                         return recents.count() == 0 ? Ui.tr("Recent Apps") + ". " + recents.emptyText() : recents.spoken(i);
                     case G_MENU: return menu.a11yText(i);
                     case G_STATUS: {
-                        String s = status.a11yText();
+                        String s = status.a11yText(i);
                         return s == null || s.isEmpty() ? Ui.tr("Control Center") : s;
                     }
                     case G_SHELF: {
@@ -2206,7 +2225,7 @@ final class StartView extends ViewGroup implements Choreographer.FrameCallback, 
                         if (!menu.a11yBounds(i, tmp)) return false;
                         break;
                     case G_STATUS:
-                        if (!status.buttonRect(tmp)) return false;
+                        if (!status.buttonRect(i, tmp)) return false;
                         break;
                     case G_SHELF:
                         if (!topShelf.a11yBounds(i, tmp)) return false;
@@ -2246,7 +2265,7 @@ final class StartView extends ViewGroup implements Choreographer.FrameCallback, 
             if (menu.isOpen()) return menu.a11yFocused() < 0 ? -1 : id(G_MENU, menu.a11yFocused());
             if (folder.isOpen()) return folder.focus() < 0 ? -1 : id(G_FOLDER, editing && editInFolder ? liftIndex : folder.focus());
             switch (zone) {
-                case Z_STATUS: return id(G_STATUS, 0);
+                case Z_STATUS: return id(G_STATUS, status.focusIndex());
                 case Z_SHELF: {
                     int f = topShelf.a11yFocused();
                     return f < 0 ? -1 : id(G_SHELF, f);
@@ -2274,7 +2293,9 @@ final class StartView extends ViewGroup implements Choreographer.FrameCallback, 
                         folder.setFocus(i, 0, 0);
                         break;
                     case G_STATUS:
+                        status.setFocusIndex(i);
                         if (zone != Z_STATUS) toStatus(zone == Z_SHELF ? Z_SHELF : Z_GRID);
+                        else spoken.focusMoved();
                         break;
                     case G_SHELF:
                         if (zone != Z_SHELF) enterShelf();
@@ -2313,7 +2334,8 @@ final class StartView extends ViewGroup implements Choreographer.FrameCallback, 
                         activate();
                         break;
                     case G_STATUS:
-                        openControlCenter();
+                        status.setFocusIndex(i);
+                        activateStatus(i);
                         break;
                     case G_SHELF:
                         topShelf.a11yClick(i);
@@ -2387,7 +2409,9 @@ final class StartView extends ViewGroup implements Choreographer.FrameCallback, 
             int i = folder.hit(x, y, tmp);
             return i < 0 ? -1 : id(G_FOLDER, i);
         }
-        if (status.buttonRect(tmp) && tmp.contains(x, y)) return id(G_STATUS, 0);
+        for (int i = 0; i < status.buttonCount(); i++) {
+            if (status.buttonRect(i, tmp) && tmp.contains(x, y)) return id(G_STATUS, i);
+        }
         float ty = page.getTranslationY();
         for (int i = 0; i < grid.size(); i++) {
             float gx = grid.slotX(i) * k, gy = grid.slotY(i) * k + ty;
@@ -2437,7 +2461,14 @@ final class StartView extends ViewGroup implements Choreographer.FrameCallback, 
                     }
                     break;
                 case G_STATUS:
-                    if (zone != Z_STATUS) toStatus(zone == Z_SHELF ? Z_SHELF : Z_GRID);
+                    if (zone != Z_STATUS) {
+                        status.setFocusIndex(i);
+                        toStatus(zone == Z_SHELF ? Z_SHELF : Z_GRID);
+                    } else if (i != status.focusIndex()) {
+                        status.setFocusIndex(i);
+                        click.move();
+                        spoken.focusMoved();
+                    }
                     break;
                 case G_SHELF:
                     if (zone == Z_SHELF) topShelf.a11yFocus(i);
@@ -2541,8 +2572,9 @@ final class StartView extends ViewGroup implements Choreographer.FrameCallback, 
                 activate();
                 break;
             case G_STATUS:
+                status.setFocusIndex(i);
                 if (zone != Z_STATUS) toStatus(zone == Z_SHELF ? Z_SHELF : Z_GRID);
-                openControlCenter();
+                activateStatus(i);
                 break;
             case G_SHELF:
                 if (zone != Z_SHELF) enterShelf();

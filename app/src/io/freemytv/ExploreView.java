@@ -643,18 +643,13 @@ final class ExploreView extends ViewGroup implements Choreographer.FrameCallback
                 }
                 return true;
             case KeyEvent.KEYCODE_SEARCH:
-                if (down && e.getRepeatCount() == 0) {
-                    if (current instanceof SearchPage) ((SearchPage) current).startVoice();
-                    else openSearch();
-                }
-                return true;
             case KeyEvent.KEYCODE_VOICE_ASSIST:
             case KeyEvent.KEYCODE_ASSIST:
-                if (current instanceof SearchPage) {
-                    if (down && e.getRepeatCount() == 0) ((SearchPage) current).startVoice();
-                    return true;
+                if (down && e.getRepeatCount() == 0) {
+                    if (current instanceof SearchPage) ((SearchPage) current).startVoice();
+                    else ask();
                 }
-                return false;
+                return true;
             case KeyEvent.KEYCODE_BACK:
             case KeyEvent.KEYCODE_ESCAPE:
                 if (down) {
@@ -702,6 +697,10 @@ final class ExploreView extends ViewGroup implements Choreographer.FrameCallback
             handler.removeCallbacks(dwell);
             click().open();
             int page = TopBar.pageOf(topBar.focus());
+            if (page == Catalog.SEARCH && root == Catalog.SEARCH && current instanceof SearchPage) {
+                ((SearchPage) current).startVoice();
+                return;
+            }
             selectRoot(page);
             return;
         }
@@ -717,7 +716,16 @@ final class ExploreView extends ViewGroup implements Choreographer.FrameCallback
         if (!okDown || okHeld) return;
         okHeld = true;
         topBar.press(false);
-        if (topFocus || current == null) return;
+        if (topFocus) {
+            if (TopBar.pageOf(topBar.focus()) == Catalog.SEARCH) {
+                handler.removeCallbacks(dwell);
+                click().open();
+                if (current instanceof SearchPage) ((SearchPage) current).startVoice();
+                else ask();
+            }
+            return;
+        }
+        if (current == null) return;
         current.onKey(KeyEvent.KEYCODE_DPAD_CENTER, okEvent, true);
     }
 
@@ -797,19 +805,47 @@ final class ExploreView extends ViewGroup implements Choreographer.FrameCallback
         }
     }
 
+    /** Words as if spoken (ExploreActivity.EXTRA_SAID): Buscar, answered by Gemini when a key is set. */
+    void askText(String said) {
+        if (destroyed || said == null) return;
+        try {
+            openSearch();
+            ExplorePage s = roots[Catalog.SEARCH];
+            if (s instanceof SearchPage) ((SearchPage) s).voiceResult(said);
+        } catch (RuntimeException e) {
+            Safe.log("voice ask", e);
+        }
+    }
+
+    /** The speech recognizer this TV should use (VoiceFlag.recognizer), or null when none answers. */
+    static String recognizerPackage(Context c) {
+        try {
+            java.util.List<android.content.pm.ResolveInfo> found =
+                    c.getPackageManager().queryIntentActivities(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH), 0);
+            String[] pkgs = new String[found.size()];
+            for (int n = 0; n < pkgs.length; n++) pkgs[n] = found.get(n).activityInfo.packageName;
+            return VoiceFlag.recognizer(pkgs, android.os.Build.VERSION.SDK_INT);
+        } catch (RuntimeException e) {
+            Safe.log("voice", e);
+            return null;
+        }
+    }
+
+    /** Whether this TV has a speech recognizer we can open. */
+    static boolean hasVoice(Context c) {
+        return c != null && recognizerPackage(c) != null;
+    }
+
     /** Opens the TV's speech recognizer; false when it has none (or it can't open). */
     boolean startVoice(String language) {
+        String pkg = recognizerPackage(activity);   // the TV has two: no chooser
+        if (pkg == null) return false;
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .setPackage(pkg)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
                 .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
         try {
-            java.util.List<android.content.pm.ResolveInfo> found = activity.getPackageManager().queryIntentActivities(i, 0);
-            String[] pkgs = new String[found.size()];
-            for (int n = 0; n < pkgs.length; n++) pkgs[n] = found.get(n).activityInfo.packageName;
-            String pkg = VoiceFlag.recognizer(pkgs);   // the TV has two: no chooser
-            if (pkg == null) return false;
-            i.setPackage(pkg);
             activity.startActivityForResult(i, ExploreActivity.REQUEST_VOICE);
             return true;
         } catch (ActivityNotFoundException | SecurityException e) {

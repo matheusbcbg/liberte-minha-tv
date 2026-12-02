@@ -112,4 +112,21 @@ public class Secrets extends ContentProvider {
     @Override public String getType(Uri uri) { return null; }
     @Override public Uri insert(Uri uri, ContentValues values) { return null; }
     @Override public int update(Uri uri, ContentValues values, String selection, String[] args) { return 0; }
+
+    /**
+     * adb-only ("content call --uri content://io.freemytv.secrets --method ask --arg <words>"): opens Explore's Buscar
+     * listening (no arg) or delivers spoken words to SearchPage.voiceResult (with Gemini when a key is set).
+     */
+    @Override public android.os.Bundle call(String method, String arg, android.os.Bundle extras) {
+        int caller = Binder.getCallingUid();
+        if (caller != SHELL_UID && caller != 0) throw new SecurityException("only adb calls secrets");
+        if (!"ask".equals(method)) return null;
+        Context c = getContext();
+        if (c == null) return null;
+        android.content.Intent i = arg == null || arg.trim().isEmpty()
+                ? ExploreActivity.askIntent(c)
+                : new android.content.Intent(c, ExploreActivity.class).putExtra(ExploreActivity.EXTRA_SAID, arg.trim());
+        c.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        return new android.os.Bundle();
+    }
 }

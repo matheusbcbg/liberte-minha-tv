@@ -12,7 +12,7 @@ final class GeminiPrompt {
     private GeminiPrompt() {}
 
     /** The free tier's light model (thinking minimal by default), and the one asked when it isn't served (404). */
-    static final String MODEL = "gemini-3.5-flash-lite", FALLBACK = "gemini-2.5-flash-lite";
+    static final String MODEL = "gemini-3.5-flash-lite", FALLBACK = "gemini-3.1-flash-lite";
     static final int MAX_TITLES = 6, MAX_TEXT = 280;
     /** status(): what an HTTP answer means. */
     static final int OK = 0, REFUSED = 1, LIMIT = 2, NOT_FOUND = 3, BAD = 4, FAILED = 5;
@@ -26,7 +26,7 @@ final class GeminiPrompt {
             + "A pessoa falou pelo microfone do controle remoto. Entenda o pedido e responda SOMENTE com um objeto JSON: "
             + "{\"kind\":\"titles\"|\"app\"|\"answer\",\"answer\":texto,\"titles\":[{\"type\":\"movie\"|\"tv\",\"title\":título,\"year\":ano}],\"app\":nome}. "
             + "Use \"titles\" quando ela quer ver, achar ou receber sugestões de filmes ou séries: até 6, cada um com o título "
-            + "original (ou em inglês) e o ano de lançamento, e em \"answer\" uma frase sobre eles. "
+            + "no Brasil (ou o original) e o ano de estreia, e em \"answer\" uma frase sobre eles. "
             + "Use \"app\" quando ela quer abrir um aplicativo: o nome dele em \"app\", como aparece na TV (Netflix, YouTube, Globoplay...). "
             + "Para qualquer outra coisa use \"answer\". Em \"answer\", até 280 caracteres, texto simples sem markdown, "
             + "no idioma da pessoa: %s. Não invente títulos que não existem.";
@@ -42,7 +42,7 @@ final class GeminiPrompt {
 
     /**
      * generateContent's body. schema: structured output (responseSchema); without it the prompt alone asks for JSON.
-     * Gemini 3 and newer take a thinking level (minimal); older models refuse one, and 2.5 Flash-Lite thinks not at all.
+     * Gemini 3 and newer take a thinking level (minimal); older 2.x models refuse one.
      */
     static String body(String model, String said, String language, boolean schema) {
         return body(model, said, language, schema, thinks(model));
@@ -57,7 +57,7 @@ final class GeminiPrompt {
                 .append("}]}],\"generationConfig\":{\"responseMimeType\":\"application/json\"");
         if (schema) b.append(",\"responseSchema\":").append(SCHEMA);
         if (thinking) b.append(",\"thinkingConfig\":{\"thinkingLevel\":\"MINIMAL\"}");
-        b.append(",\"maxOutputTokens\":512}}");
+        b.append(",\"maxOutputTokens\":2048}}");
         return b.toString();
     }
 
@@ -88,7 +88,7 @@ final class GeminiPrompt {
      */
     static Try next(Try t, int status) {
         if (t == null) return null;
-        if (status == NOT_FOUND) return FALLBACK.equals(t.model) ? null : new Try(FALLBACK, t.schema, false);
+        if (status == NOT_FOUND) return FALLBACK.equals(t.model) ? null : new Try(FALLBACK, t.schema, t.thinking && thinks(FALLBACK));
         if (status != BAD) return null;
         if (t.schema || t.thinking) return new Try(t.model, false, false);
         return FALLBACK.equals(t.model) ? null : new Try(FALLBACK, false, false);

@@ -54,15 +54,24 @@ final class VoiceFlag {
         return end >= 0 ? cmdline.substring(0, end) : cmdline;
     }
 
-    /** Recognizers in the order to pick them; Google's TTS app answers the intent too, but last. */
+    /**
+     * Recognizers in the order to pick them (no chooser on the TV). From Android 12 (API 31), Google's Speech
+     * Recognition & Synthesis app (com.google.android.tts) provides TranscriptionActivity and comes first, because
+     * Katniss's VoiceInputActivity omits finish() in onResults and stays frozen on screen; on older Android TVs TTS
+     * comes last.
+     */
     private static final String[] RECOGNIZERS = {"com.google.android.katniss", "com.google.android.googlequicksearchbox"};
     private static final String TTS = "com.google.android.tts";
 
-    /** The recognizer to send speech to among the packages that answer it (no chooser on the TV), or null. */
-    static String recognizer(String[] packages) {
+    /** The recognizer to send speech to among the packages that answer it, or null. */
+    static String recognizer(String[] packages, int sdkInt) {
         if (packages == null || packages.length == 0) return null;
+        if (sdkInt >= 31) {
+            for (String p : packages) if (TTS.equals(p)) return p;
+        }
         for (String want : RECOGNIZERS) for (String p : packages) if (want.equals(p)) return p;
         for (String p : packages) if (p != null && !TTS.equals(p)) return p;
-        return packages[0];
+        for (String p : packages) if (p != null) return p;
+        return null;
     }
 }

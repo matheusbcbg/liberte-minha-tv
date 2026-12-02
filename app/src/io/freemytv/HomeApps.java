@@ -279,13 +279,16 @@ final class HomeApps {
 
     // MARK: - Top buttons (the round ones at the top right)
 
-    static final String TOP_EXPLORE = "explore", TOP_LIVE = "live", TOP_INPUTS = "inputs", TOP_SETTINGS = "settings", TOP_RECENTS = "recents", TOP_STORE = "store";
-    static final List<String> TOP_DEFAULT = Collections.unmodifiableList(java.util.Arrays.asList(TOP_EXPLORE, TOP_LIVE, TOP_INPUTS, TOP_SETTINGS));
-    /** What can be a top button: the default four, and Recent Apps and App Store for whoever adds them. */
-    static final List<String> TOP_ALL = Collections.unmodifiableList(java.util.Arrays.asList(TOP_EXPLORE, TOP_LIVE, TOP_INPUTS, TOP_SETTINGS, TOP_RECENTS, TOP_STORE));
+    static final String TOP_VOICE = "voice", TOP_EXPLORE = "explore", TOP_LIVE = "live", TOP_INPUTS = "inputs",
+            TOP_SETTINGS = "settings", TOP_RECENTS = "recents", TOP_STORE = "store";
+    static final List<String> TOP_DEFAULT = Collections.unmodifiableList(java.util.Arrays.asList(
+            TOP_VOICE, TOP_EXPLORE, TOP_LIVE, TOP_INPUTS, TOP_SETTINGS));
+    /** What can be a top button: the default five, and Recent Apps and App Store for whoever adds them. */
+    static final List<String> TOP_ALL = Collections.unmodifiableList(java.util.Arrays.asList(
+            TOP_VOICE, TOP_EXPLORE, TOP_LIVE, TOP_INPUTS, TOP_SETTINGS, TOP_RECENTS, TOP_STORE));
     static final int MAX_TOP = TOP_ALL.size();
 
-    /** The keys of the top buttons, in order (Settings > Top Buttons; by default Explore, Live TV, HDMI Inputs, Settings). */
+    /** The keys of the top buttons, in order (Settings > Top Buttons; by default Voice search, Explore, Live TV, HDMI Inputs, Settings). */
     static List<String> topButtonKeys() {
         List<String> saved = Prefs.topButtons();
         if (saved == null) return TOP_DEFAULT;
@@ -297,10 +300,11 @@ final class HomeApps {
         return keys;
     }
 
-    /** The top buttons, ready to draw. A null context skips the store until the background app load checks it. */
+    /** The top buttons, ready to draw. A null context skips voice and the store until the background app load checks them. */
     static List<Item> topButtons(Context c) {
         List<Item> items = new ArrayList<>();
         for (String key : topButtonKeys()) {
+            if (TOP_VOICE.equals(key) && (c == null || !ExploreView.hasVoice(c))) continue;
             Item item = topButton(key);
             if (TOP_STORE.equals(key)) {
                 item.pkg = c == null ? null : storePackage(c);
@@ -322,6 +326,7 @@ final class HomeApps {
 
     private static Item topButton(String key) {
         switch (key) {
+            case TOP_VOICE: return voice();
             case TOP_EXPLORE: return explore(null);
             case TOP_LIVE: return action(LIVE_TV, TOP_LIVE, Ui.tr("light|Live TV"), "live_tv");
             case TOP_INPUTS: return action(INPUTS, TOP_INPUTS, Ui.tr("HDMI Inputs"), "hdmi");
@@ -414,6 +419,13 @@ final class HomeApps {
     static Item explore(String target) {
         Item it = action(EXPLORE, TOP_EXPLORE, Ui.tr("Explore"), "sparkles");
         it.uri = target;
+        return it;
+    }
+
+    /** Voice search (Explore's Buscar, listening; Gemini answers when a key is set). */
+    static Item voice() {
+        Item it = action(EXPLORE, TOP_VOICE, Ui.tr("Voice search"), "mic");
+        it.uri = "ask";
         return it;
     }
 

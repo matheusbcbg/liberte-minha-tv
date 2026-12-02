@@ -39,13 +39,23 @@ final class Symbols {
         synchronized (CACHE) {
             if (CACHE.containsKey(name)) return CACHE.get(name);
             Bitmap b = null;
-            try (InputStream in = c.getAssets().open("symbols/" + name + ".png")) {
-                b = BitmapFactory.decodeStream(in);
-                if (b != null) {
-                    b = b.extractAlpha();
-                    b.setHasMipMap(true);
+            if ("mic".equals(name)) {
+                Bitmap src = Bitmap.createBitmap(152, 152, Bitmap.Config.ARGB_8888);
+                Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                p.setColor(0xFFFFFFFF);
+                new Canvas(src).drawPath(ExploreIcons.mic(152), p);
+                b = src.extractAlpha();
+                src.recycle();
+                b.setHasMipMap(true);
+            } else {
+                try (InputStream in = c.getAssets().open("symbols/" + name + ".png")) {
+                    b = BitmapFactory.decodeStream(in);
+                    if (b != null) {
+                        b = b.extractAlpha();
+                        b.setHasMipMap(true);
+                    }
+                } catch (IOException ignored) {
                 }
-            } catch (IOException ignored) {
             }
             CACHE.put(name, b);
             return b;

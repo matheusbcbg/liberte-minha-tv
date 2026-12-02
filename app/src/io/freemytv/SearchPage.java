@@ -33,6 +33,7 @@ import java.util.Locale;
  * over the normal search.
  */
 final class SearchPage extends ExplorePage implements BrowseStack.Host {
+    static final int MAX_SPOKEN = 240;
     private static final int COLS = 7, ROWS = 6, MAX_RECENT = 8, MAX_QUERY = 60;
     private static final long DEBOUNCE_MS = 400;
     private static final String FILE = "explore-searches.json";
@@ -187,8 +188,7 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
         results.page = 0;
         people.set(new Card[0], 0);
         people.state = Row.READY;
-        note.set("");
-        stack.setGeometry(744 * k, 120 * k, 120 * k, 116 * k);
+        setNote(geminiNote);
         shownRows.clear();
         shownRows.add(results);
         shownRows.add(people);
@@ -335,7 +335,8 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
         fromLink = link;
         build();
         String t = text.trim();
-        if (t.length() > MAX_QUERY) t = t.substring(0, MAX_QUERY);
+        int cap = link ? MAX_QUERY : MAX_SPOKEN;
+        if (t.length() > cap) t = t.substring(0, cap).trim();
         query = t;
         geminiNote = null;
         keyboard.queryChanged();
@@ -489,6 +490,7 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
         ExploreModel.Title[] list = (typed.isEmpty() ? all : typed).toArray(new ExploreModel.Title[0]);
         Arrays.sort(list, (x, y) -> Float.compare(y.popularity, x.popularity));
         ExploreModel.Title match = sure(GeminiPrompt.pickQuery(a.titles[i], a.years[i]), list);
+        if (match == null && a.types[i] == GeminiPrompt.TV) match = sure(a.titles[i], list);
         if (match != null) {
             sure[i] = true;
             return match;
@@ -570,7 +572,7 @@ final class SearchPage extends ExplorePage implements BrowseStack.Host {
     /** A result was opened: its query goes to the front of the recent ones. */
     private void remember() {
         String q = query.trim();
-        if (q.length() < 2) return;
+        if (q.length() < 2 || q.length() > MAX_QUERY) return;
         for (int i = recent.size() - 1; i >= 0; i--) if (recent.get(i).equalsIgnoreCase(q)) recent.remove(i);
         recent.add(0, q);
         while (recent.size() > MAX_RECENT) recent.remove(recent.size() - 1);

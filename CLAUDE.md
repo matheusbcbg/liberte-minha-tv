@@ -328,28 +328,41 @@ entries; its system pieces are in `PROTECTED`. USB debugging opens ADB on 5555 t
   TMDB's false listings; the owner allowed it, 2026-11), and Gemini (`generativelanguage.googleapis.com`, with the
   person's own `gemini_key`; the owner allowed it, 2026-11-30): new sources (such as Stremio) must not add
   network calls without the owner's OK.
-- The remote's mic on our own screens (`VoiceFlag`, `RemoteKeys.voice`): the home screen and Explore each write their
-  pid to a file of their own (`filesDir/voice-target-home`, `-explore`) on resume and delete it on pause
-  (`RemoteKeys.voiceTarget`, on `Safe.IO`; only its own process touches a file, so a pause can't remove the other
-  process's). The key service takes `SEARCH`, `ASSIST` and `VOICE_ASSIST` only when a file's pid has that file's process
-  in `/proc/<pid>/cmdline` (decided on the first key-down, the whole press consumed; tiny reads, only for these keys)
-  and opens Explore with `EXTRA_ASK`: Buscar, listening, from any Explore page too (as Google TV's mic does). A mic or
-  Search key that reaches the home screen's window does the same (`HomeActivity.dispatchKeyEvent`). Anywhere else the
-  key goes on and the system's assistant answers. The key service is wanted also for a Gemini key alone
-  (`RemoteKeys.serviceWanted`; saving or removing the key asks again), still only on the brands it supports and where
-  `FILTER_SAFE`; elsewhere a held mic, which the system keeps from apps, still goes to the system's assistant.
-  Buscar's keyboard has a mic key too (last row: 8, 9, 0, Space, Delete, Mic).
+- The remote's mic and voice search on our own screens (`VoiceFlag`, `RemoteKeys.voice`, `StatusView`, `HomeApps.TOP_VOICE`):
+  the home screen and Explore each write their pid to a file of their own (`filesDir/voice-target-home`, `-explore`) on
+  resume and delete it on pause (`RemoteKeys.voiceTarget`, on `Safe.IO`; only its own process touches a file, so a pause
+  can't remove the other process's). The key service takes `SEARCH`, `ASSIST` and `VOICE_ASSIST` only when a file's pid
+  has that file's process in `/proc/<pid>/cmdline` (decided on the first key-down, the whole press consumed; tiny reads,
+  only for these keys) and opens Explore with `EXTRA_ASK`: Buscar, listening, from any Explore page too (as Google TV's
+  mic does). A mic or Search key that reaches the home screen's or Explore's window does the same
+  (`HomeActivity.dispatchKeyEvent`, `ExploreView.dispatchKeyEvent`). Anywhere else the key goes on and the system's
+  assistant answers. The key service is wanted also for a Gemini key alone (`RemoteKeys.serviceWanted`; saving or
+  removing the key asks again), still only on the brands it supports and where `FILTER_SAFE`. On Bluetooth voice remotes
+  whose held mic streams audio straight to Android TV's voice interaction service (`micType=NEAR_FIELD`, such as TCL's
+  `BT_RC813A_B4` on Google TV 14) without sending an accessibility-filterable `KeyEvent`, the held mic stays with the
+  system's assistant, so every screen of ours also has an on-screen mic entry where the TV has a speech recognizer
+  (`ExploreView.hasVoice`): the round mic button next to Control Center on Início (`StatusView`), the Voice search top
+  button on the classic home screen (`HomeApps.TOP_VOICE`, in `TOP_DEFAULT` and editable in Top Buttons,
+  `Capabilities.NEED_VOICE`), Buscar's keyboard mic key (last row: 8, 9, 0, Space, Delete, Mic), and pressing OK again
+  (or holding OK from any page) on Buscar in Explore's top bar. From Android 12 (API 31), `VoiceFlag.recognizer` picks
+  Google's Speech Recognition & Synthesis (`com.google.android.tts`, `TranscriptionActivity`) before
+  `com.google.android.katniss`, whose `VoiceInputActivity` omits `finish()` in `onResults` and stays frozen on screen; on
+  Android 8 to 11 Katniss comes first and TTS last. From adb, `content call --uri content://io.freemytv.secrets --method
+  ask [--arg <words>]` (`Secrets.call`, shell/root only) opens Buscar listening or delivers `<words>` to
+  `SearchPage.voiceResult`.
 - Gemini (`Gemini`, `GeminiPrompt`, `:explore` only): with a Gemini key (Home Settings > Gemini key, by QR code or typed,
   checked with `GET /v1beta/models` first; or `gemini_key` in `config.properties`), what voice search heard goes to
-  `generateContent` (`GeminiPrompt.MODEL`; `GeminiPrompt.next`: a 404 moves to `FALLBACK`, a 400 retries without the
-  schema and the thinking level, then on `FALLBACK`; the setup that worked is kept for the next ask) for JSON: `titles`
-  (looked up on TMDB, checked with `TitleMatch.voicePick`; one title opens only when sure), `app` (an installed TV app
-  by label opens) or `answer` (the note, a sheet when long, over the normal search). An app, a page or a sheet opens
-  only if Buscar is still shown and Explore resumed when the answer comes. The key goes only in the `x-goog-api-key`
-  header, never in a URL or the log (only status codes are logged); its own thread (never Explore's TMDB pool), each
-  ask within `GeminiPrompt.ASK_MS`, no redirects, at most 200 calls a day (`gemini-calls.json`). A refused key or the
-  free limit says so in a toast and falls back to the normal search; so does any failure. Without a key, voice search is
-  as before. On the free tier Google may use the prompts: the key's screen says so.
+  `generateContent` (`GeminiPrompt.MODEL` = `gemini-3.5-flash-lite`, `FALLBACK` = `gemini-3.1-flash-lite`, both with
+  `thinkingLevel: MINIMAL` and `maxOutputTokens: 2048`; `GeminiPrompt.next`: a 404 moves to `FALLBACK`, a 400 retries
+  without the schema and the thinking level, then on `FALLBACK`; the setup that worked is kept for the next ask) for
+  JSON: `titles` (looked up on TMDB, checked with `TitleMatch.voicePick`; one title opens only when sure, and TV shows
+  retry without the year when Gemini gave a later season's), `app` (an installed TV app by label opens) or `answer` (the
+  note, a sheet when long, over the normal search). An app, a page or a sheet opens only if Buscar is still shown and
+  Explore resumed when the answer comes. The key goes only in the `x-goog-api-key` header, never in a URL or the log
+  (only status codes are logged); its own thread (never Explore's TMDB pool), each ask within `GeminiPrompt.ASK_MS`, no
+  redirects, at most 200 calls a day (`gemini-calls.json`). A refused key or the free limit says so in a toast and falls
+  back to the normal search; so does any failure. Without a key, voice search is as before. On the free tier Google may
+  use the prompts: the key's screen says so.
 - Trakt (`Trakt`, Google TV only) needs the person's own API app: `trakt_client_id` (the Client ID only: device code
   with PKCE, so no secret is built in). Until they sign in on the Picks screen, nothing talks to `api.trakt.tv`. The
   tokens stay in `:home`'s private `trakt` preferences, are never logged and never follow a redirect, and only `:home`

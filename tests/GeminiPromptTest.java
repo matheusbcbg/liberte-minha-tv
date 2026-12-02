@@ -17,24 +17,34 @@ public final class GeminiPromptTest {
         check(b.contains("pt-BR"), "the language");
         check(b.contains("\"responseMimeType\":\"application/json\"") && b.contains("\"responseSchema\""), "JSON with a schema");
         check(b.contains("\"thinkingLevel\":\"MINIMAL\""), "Gemini 3: minimal thinking");
+        check(b.contains("\"maxOutputTokens\":2048"), "headroom so default thinking on a retry never starves JSON");
         check(!b.contains("AIza"), "never a key");
-        String old = GeminiPrompt.body(GeminiPrompt.FALLBACK, "oi", "en", false);
-        check(!old.contains("thinkingConfig"), "2.5 Flash-Lite: thinking is off already, and a level would be refused");
-        check(!old.contains("responseSchema") && old.contains("application/json"), "without the schema");
+        check(GeminiPrompt.FALLBACK.equals("gemini-3.1-flash-lite") && !GeminiPrompt.FALLBACK.startsWith("gemini-2"),
+                "active 3.1 Flash-Lite fallback (2.5 is deprecated)");
+        String fbDefault = GeminiPrompt.body(GeminiPrompt.FALLBACK, "oi", "en", false);
+        check(fbDefault.contains("\"thinkingLevel\":\"MINIMAL\"") && !fbDefault.contains("responseSchema"),
+                "3.1 Flash-Lite without schema still sets minimal thinking");
+        String legacy = GeminiPrompt.body("gemini-2.0-flash", "oi", "en", false);
+        check(!legacy.contains("thinkingConfig"), "2.x models: a thinking level would be refused");
         String plain = GeminiPrompt.body(GeminiPrompt.MODEL, "oi", "en", false, false);
         check(!plain.contains("thinkingConfig") && !plain.contains("responseSchema"), "a try without schema or thinking");
 
         // Tries: a 400 drops the schema and the thinking level together, a second one moves to the fallback model.
         GeminiPrompt.Try first = GeminiPrompt.first(GeminiPrompt.MODEL);
         check(first.model.equals(GeminiPrompt.MODEL) && first.schema && first.thinking, "first: schema and minimal thinking");
-        check(!GeminiPrompt.first(GeminiPrompt.FALLBACK).thinking, "2.5: no thinking level");
+        check(GeminiPrompt.first(GeminiPrompt.FALLBACK).thinking, "3.1 fallback: minimal thinking");
         GeminiPrompt.Try bare = GeminiPrompt.next(first, GeminiPrompt.BAD);
         check(bare != null && bare.model.equals(GeminiPrompt.MODEL) && !bare.schema && !bare.thinking, "400: no schema, no thinking");
         GeminiPrompt.Try fb = GeminiPrompt.next(bare, GeminiPrompt.BAD);
         check(fb != null && fb.model.equals(GeminiPrompt.FALLBACK) && !fb.schema && !fb.thinking, "400 again: the fallback model");
         check(GeminiPrompt.next(fb, GeminiPrompt.BAD) == null, "400 on the fallback, bare: give up");
         GeminiPrompt.Try missing = GeminiPrompt.next(first, GeminiPrompt.NOT_FOUND);
-        check(missing != null && missing.model.equals(GeminiPrompt.FALLBACK) && missing.schema && !missing.thinking, "404: the fallback, with the schema");
+        check(missing != null && missing.model.equals(GeminiPrompt.FALLBACK) && missing.schema && missing.thinking,
+                "404: the 3.1 fallback, with schema and minimal thinking");
+        GeminiPrompt.Try missingBare = GeminiPrompt.next(missing, GeminiPrompt.BAD);
+        check(missingBare != null && missingBare.model.equals(GeminiPrompt.FALLBACK) && !missingBare.schema && !missingBare.thinking,
+                "400 on the fallback after 404: retry fallback bare");
+        check(GeminiPrompt.next(missingBare, GeminiPrompt.BAD) == null, "400 on the bare fallback: give up");
         check(GeminiPrompt.next(missing, GeminiPrompt.NOT_FOUND) == null, "404 on the fallback: give up");
         check(GeminiPrompt.next(first, GeminiPrompt.FAILED) == null && GeminiPrompt.next(first, GeminiPrompt.OK) == null
                 && GeminiPrompt.next(first, GeminiPrompt.LIMIT) == null && GeminiPrompt.next(first, GeminiPrompt.REFUSED) == null, "no retry");

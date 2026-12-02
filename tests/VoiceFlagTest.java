@@ -37,14 +37,27 @@ public final class VoiceFlagTest {
         check(!VoiceFlag.owns(VoiceFlag.HOME_FILE, "com.other:home") && !VoiceFlag.owns("x", "io.freemytv:home") && !VoiceFlag.owns(null, null),
                 "neither ours");
         // Two apps answer "recognize speech" (Katniss and Google's TTS app): ours picks one, so no chooser shows.
+        // From Android 12 (API 31), Google's Speech Recognition & Synthesis app (com.google.android.tts) provides
+        // TranscriptionActivity, while Katniss's VoiceInputActivity omits finish() in onResults and freezes on screen.
+        check("com.google.android.tts".equals(VoiceFlag.recognizer(new String[] {
+                "com.google.android.katniss", "com.google.android.tts"}, 34)), "Android 12+: Google's Speech Services first");
+        check("com.google.android.tts".equals(VoiceFlag.recognizer(new String[] {
+                "com.google.android.katniss", "com.google.android.tts"}, 31)), "API 31 boundary: Speech Services first");
         check("com.google.android.katniss".equals(VoiceFlag.recognizer(new String[] {
-                "com.google.android.tts", "com.google.android.katniss"})), "Google TV's own recognizer first");
+                "com.google.android.googlequicksearchbox", "com.google.android.katniss"}, 34)),
+                "Android 12+ without Speech Services: Katniss next");
+        check("com.google.android.katniss".equals(VoiceFlag.recognizer(new String[] {
+                "com.google.android.tts", "com.google.android.katniss"}, 30)), "Android 8-11: Google TV's own recognizer first");
         check("com.google.android.googlequicksearchbox".equals(VoiceFlag.recognizer(new String[] {
-                "com.google.android.tts", "com.google.android.googlequicksearchbox"})), "then the Google app");
-        check("com.other.voice".equals(VoiceFlag.recognizer(new String[] {"com.other.voice", "com.google.android.tts"})),
-                "another recognizer before Google's TTS app");
-        check("com.google.android.tts".equals(VoiceFlag.recognizer(new String[] {"com.google.android.tts"})), "the only one");
-        check(VoiceFlag.recognizer(new String[0]) == null && VoiceFlag.recognizer(null) == null, "none");
+                "com.google.android.tts", "com.google.android.googlequicksearchbox"}, 28)), "Android 8-11: then the Google app");
+        check("com.other.voice".equals(VoiceFlag.recognizer(new String[] {"com.other.voice", "com.google.android.tts"}, 29)),
+                "Android 8-11: another recognizer before Google's TTS app");
+        check("com.google.android.tts".equals(VoiceFlag.recognizer(new String[] {"com.google.android.tts"}, 26)), "the only one");
+        check("com.google.android.tts".equals(VoiceFlag.recognizer(new String[] {null, "com.google.android.tts"}, 26)),
+                "skips null entries");
+        check(VoiceFlag.recognizer(new String[] {null}, 34) == null
+                && VoiceFlag.recognizer(new String[0], 34) == null
+                && VoiceFlag.recognizer(null, 34) == null, "none");
         System.out.println("VoiceFlag: " + assertions + " assertions passed");
     }
 }
