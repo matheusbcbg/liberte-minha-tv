@@ -42,7 +42,7 @@ final class BrowsePage extends ExplorePage implements BrowseStack.Host {
     private ExploreModel.Title[] heroItems = new ExploreModel.Title[0];
     private ExploreModel.Details[] heroDetails = new ExploreModel.Details[0];
     private Ratings[] heroRatings = new Ratings[0];
-    private boolean[] heroRatingsAsked = new boolean[0];
+    private String[] heroRatingsAsked = new String[0];
     private final ArrayList<Tmdb.Ticket> heroTickets = new ArrayList<>();
     private boolean heroFallback, heroFailed;
     /** How often each title already shows on this page (at most twice). */
@@ -119,7 +119,7 @@ final class BrowsePage extends ExplorePage implements BrowseStack.Host {
         heroItems = new ExploreModel.Title[0];
         heroDetails = new ExploreModel.Details[0];
         heroRatings = new Ratings[0];
-        heroRatingsAsked = new boolean[0];
+        heroRatingsAsked = new String[0];
         heroFallback = heroFailed = failedPage = false;
         BrProviders.Snapshot snap = BrProviders.snapshot();
         builtIds = snap.installedIds() == null ? "" : snap.installedIds();
@@ -230,7 +230,7 @@ final class BrowsePage extends ExplorePage implements BrowseStack.Host {
         heroItems = items;
         heroDetails = new ExploreModel.Details[items.length];
         heroRatings = new Ratings[items.length];
-        heroRatingsAsked = new boolean[items.length];
+        heroRatingsAsked = new String[items.length];
         for (int i = 0; i < items.length; i++) heroDetails[i] = tmdb.peekDetails(items[i].kind, items[i].id);
         hero.setItems(items, heroDetails);
         for (int i = 0; i < items.length; i++) if (heroDetails[i] != null) heroRating(i, items[i], heroDetails[i]);
@@ -263,12 +263,20 @@ final class BrowsePage extends ExplorePage implements BrowseStack.Host {
             final TitleRatings tr = TitleRatings.get(context());
             if (tr == null) return;
             Ratings cached = tr.cached(rKey);
-            if (cached != null) {
+            if (cached != null && heroRatings[at] != cached) {
                 heroRatings[at] = cached;
                 hero.setRatings(at, cached);
             }
-            if (at >= heroRatingsAsked.length || heroRatingsAsked[at] || !tr.wanted(rKey)) return;
-            heroRatingsAsked[at] = true;
+            if (at >= heroRatingsAsked.length || rKey.equals(heroRatingsAsked[at])) return;
+            if (!tr.wanted(rKey)) {
+                Ratings after = tr.cached(rKey);
+                if (after != null && heroRatings[at] != after) {
+                    heroRatings[at] = after;
+                    hero.setRatings(at, after);
+                }
+                return;
+            }
+            heroRatingsAsked[at] = rKey;
             final int gen = generation;
             final String key = item.key();
             ExploreModel.Title t = d.t != null ? d.t : item;
@@ -276,6 +284,9 @@ final class BrowsePage extends ExplorePage implements BrowseStack.Host {
             for (int i = 0; i < cast.length; i++) cast[i] = d.cast[i] == null ? null : d.cast[i].name;
             tr.lookup(rKey, d.imdbId, false, 0, t.year, t.title, t.original, cast, at == 0 ? Tmdb.NOW : Tmdb.SOON, () -> {
                 if (stale(gen) || at >= heroItems.length || !heroItems[at].key().equals(key)) return;
+                ExploreModel.Details curD = at < heroDetails.length ? heroDetails[at] : null;
+                String curKey = curD == null ? rKey : Ratings.cacheKey(curD.imdbId, false, heroItems[at].id);
+                if (!rKey.equals(curKey)) return;
                 Ratings r = tr.cached(rKey);
                 if (r != null) {
                     heroRatings[at] = r;
@@ -1071,6 +1082,9 @@ final class BrowsePage extends ExplorePage implements BrowseStack.Host {
             takeFocus(true);
         }
         applyBackground();
+        for (int i = 0; i < heroItems.length && i < heroDetails.length; i++) {
+            if (heroDetails[i] != null) heroRating(i, heroItems[i], heroDetails[i]);
+        }
         host.wake();
     }
 
@@ -1124,6 +1138,10 @@ final class BrowsePage extends ExplorePage implements BrowseStack.Host {
         else if (heroItems.length > 0) {
             hero.setItems(heroItems, heroDetails);   // installed offers may have changed
             for (int i = 0; i < heroRatings.length; i++) if (heroRatings[i] != null) hero.setRatings(i, heroRatings[i]);
+            java.util.Arrays.fill(heroRatingsAsked, null);
+            for (int i = 0; i < heroItems.length && i < heroDetails.length; i++) {
+                if (heroDetails[i] != null) heroRating(i, heroItems[i], heroDetails[i]);
+            }
         }
         if (failedPage) retryPage();
     }

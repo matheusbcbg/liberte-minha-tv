@@ -45,6 +45,7 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
     private int zone = Z_BUTTONS, button;
     private boolean built, linksAsked, failed, quiet;
     private String ratingsAskedKey;
+    private Ratings appliedRatings;
     private final ArrayList<Btn> buttons = new ArrayList<>();
     private final RectF rect = new RectF();
     private final Runnable links = ExploreView.guard(host, "links", this::lookupLinks);
@@ -113,6 +114,7 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
     private void deliver(ExploreModel.Details d, int status) {
         details = d;
         failed = false;
+        appliedRatings = null;
         makeButtons();
         header.prepare();
         makeRows();
@@ -177,7 +179,12 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
         try {
             TitleRatings r = TitleRatings.get(context());
             int seasonsCount = d.seasonList == null ? 0 : d.seasonList.length;
-            if (r == null || !r.wanted(rKey, kind == ExploreModel.TV, seasonsCount)) return;
+            if (r == null) return;
+            if (!r.wanted(rKey, kind == ExploreModel.TV, seasonsCount)) {
+                Ratings now = r.cached(rKey);
+                if (now != null && now != appliedRatings) refreshRatings();
+                return;
+            }
             ratingsAskedKey = rKey;
             final int gen = generation;
             ExploreModel.Title t = d.t;
@@ -187,17 +194,21 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
                     t == null ? null : t.title, t == null ? null : t.original, cast, Tmdb.NOW, () -> {
                 String kNow = ratingsKey();
                 if (stale(gen) || details == null || kNow == null || !kNow.equals(rKey) || r.cached(kNow) == null) return;
-                Btn was = button >= 0 && button < buttons.size() ? buttons.get(button) : null;
-                makeButtons();
-                if (was != null) refocus(was);
-                header.prepare();
-                updateSeasonScores();
-                settleFocus();
-                host.wake();
+                refreshRatings();
             });
         } catch (RuntimeException e) {
             Safe.log("ratings", e);
         }
+    }
+
+    private void refreshRatings() {
+        Btn was = button >= 0 && button < buttons.size() ? buttons.get(button) : null;
+        makeButtons();
+        if (was != null) refocus(was);
+        header.prepare();
+        updateSeasonScores();
+        settleFocus();
+        host.wake();
     }
 
     /** After the row was made again: the focus back on the same button (logos may have come or gone), else the nearest. */
@@ -289,6 +300,7 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
         } catch (RuntimeException e) {
             Safe.log("ratings", e);
         }
+        appliedRatings = r;
         Paint p = header.button;
         String imdbId = d.imdbId != null ? d.imdbId : r != null ? r.imdbId : null;
         String imdbUrl = Ratings.imdbUrl(imdbId);

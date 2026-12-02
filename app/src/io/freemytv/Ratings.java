@@ -253,8 +253,10 @@ final class Ratings {
                 if (tv && y < 0) y = yearOf(at.get("releaseyear"));
                 String rawName = a.group(2);
                 String plainName = plain(rawName);
-                String strippedName = plain(RT_SERIES_SUFFIX.matcher(
-                        rawName.replaceAll("<[^>]*>", " ").replace("&nbsp;", " ").trim()).replaceFirst(""));
+                String cleanName = rawName.replaceAll("<[^>]*>", " ")
+                        .replace("&nbsp;", " ").replace("&#160;", " ").replace('\u00A0', ' ')
+                        .replace("&ndash;", "-").replace("&mdash;", "-").trim();
+                String strippedName = plain(RT_SERIES_SUFFIX.matcher(cleanName).replaceFirst(""));
                 if (!wanted.contains(plainName) && !(tv && !strippedName.isEmpty() && wanted.contains(strippedName))) {
                     // Another name (RT calls Kalki 2898 AD "KALKI"): the same year and two of the same cast.
                     if (year > 0 && y == year && shared(at.get("cast"), people) >= 2) {

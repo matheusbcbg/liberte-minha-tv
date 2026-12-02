@@ -230,7 +230,12 @@ final class TopShelfView {
             if (tr == null) return;
             Ratings cached = tr.cached(rKey);
             if (cached != null) hero.setRatings(index, cached);
-            if (!Tmdb.hasKey() || !Prefs.topShelfPreviews() || TopShelfFeed.networkBlocked() || !tr.wanted(rKey)) return;
+            if (!Tmdb.hasKey() || !Prefs.topShelfPreviews() || TopShelfFeed.networkBlocked()) return;
+            if (!tr.wanted(rKey)) {
+                Ratings after = tr.cached(rKey);
+                if (after != null && after != cached) hero.setRatings(index, after);
+                return;
+            }
             ExploreModel.Title t = d.t != null ? d.t : it.title;
             String[] cast = new String[d.cast == null ? 0 : Math.min(10, d.cast.length)];
             for (int i = 0; i < cast.length; i++) cast[i] = d.cast[i] == null ? null : d.cast[i].name;

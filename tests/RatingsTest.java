@@ -198,6 +198,10 @@ public final class RatingsTest {
         String multiQualifiers = section("tvSeries",
                 row("startyear=\"2026\" tomatometerscore=\"72\"", "https://www.rottentomatoes.com/tv/blade_runner_2099", "Blade Runner 2099: Limited Series (2026)&nbsp;"));
         check(Ratings.rtFind(multiQualifiers, true, 2026, "Blade Runner 2099").score == 72, "multiple trailing series qualifiers and nbsp stripped");
+        String entityQualifiers = section("tvSeries",
+                row("startyear=\"2026\" tomatometerscore=\"73\"", "https://www.rottentomatoes.com/tv/blade_runner_2099", "Blade Runner 2099 &ndash; Limited Series&#160;\u00A0"));
+        check(Ratings.rtFind(entityQualifiers, true, 2026, "Blade Runner 2099") != null
+                && Ratings.rtFind(entityQualifiers, true, 2026, "Blade Runner 2099").score == 73, "ndash and numeric/unicode nbsp qualifiers stripped");
         String emptyScorecardWithRelated = "<media-scorecard><rt-text slot=\"criticsScore\" size=\"1.5\"></rt-text></media-scorecard>"
                 + "<section><tile-dynamic tomatometerscore=\"95\"><rt-text slot=\"critics-score\">95%</rt-text></tile-dynamic></section>"
                 + "<tile-season slot=\"tile\" href=\"/tv/the_rookie/s01\"><rt-text slot=\"critics-score\">68%</rt-text></tile-season>";
@@ -216,6 +220,7 @@ public final class RatingsTest {
                 Ratings.omdbSearchPath("Matrix", false, 0, "k")), "omdb movie title search path without year");
         check(Ratings.omdbAccept("True", "series", "2026", true, 2026), "omdb series accepted");
         check(Ratings.omdbAccept("True", "series", "2021-2022", true, 2021), "omdb series range year accepted");
+        check(Ratings.omdbAccept("True", "series", "2021\u20132022", true, 2021), "omdb series en-dash range year accepted");
         check(!Ratings.omdbAccept("True", "movie", "2026", true, 2026), "omdb movie rejected for tv");
         check(!Ratings.omdbAccept("True", "series", "2020", true, 2026), "omdb wrong year rejected");
         check(Ratings.imdbScoreFromFraction("7.5/10") == 75, "fraction score parsed");
