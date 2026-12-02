@@ -59,11 +59,12 @@ final class CardPainter {
     private final LinearGradient logoShade = new LinearGradient(0, 0.55f, 0, 1, 0x00000000, 0xB3000000, Shader.TileMode.CLAMP);
     private final Matrix logoMatrix = new Matrix();
     private final Paint logoShadePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG),
-            logoPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            logoPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG),
+            scoreBg = new Paint(Paint.ANTI_ALIAS_FLAG), scoreText;
     private final RectF logoBox = new RectF();
     /** Set by draw() for watchLogo: how far above the inset the logo sits (the progress bar's room), and its alpha. */
     private float logoLift, logoAlpha = 1;
-    private final float subOffset, titleOffset, moreHalf, genreHalf, chipHalf;
+    private final float subOffset, titleOffset, moreHalf, genreHalf, chipHalf, scoreHalf;
 
     CardPainter(Context c, float k) {
         context = c.getApplicationContext();
@@ -106,6 +107,9 @@ final class CardPainter {
         moreHalf = Ui.halfCap(moreText);
         genreHalf = Ui.halfCap(genreName);
         chipHalf = Ui.halfCap(chipText);
+        scoreBg.setColor(0xCC141416);
+        scoreText = Ui.numbers(Ui.semibold, 18 * k, 0xFFFFFFFF);
+        scoreHalf = Ui.halfCap(scoreText);
         makeNumerals();
     }
 
@@ -182,6 +186,7 @@ final class CardPainter {
                 case Catalog.EPISODE:
                     c.titleText = cut(title, smallTitle, w);
                     c.subText = cut(sub, smallSub, w);
+                    c.scoreW = c.scoreText != null && !c.scoreText.isEmpty() ? scoreText.measureText(c.scoreText) : 0;
                     break;
                 case Catalog.PROVIDER:
                     c.titleText = cut(title, serviceName, w - 110 * k);
@@ -444,6 +449,26 @@ final class CardPainter {
             fill.setColor(0xFFFFFFFF);
             tmp.right = tmp.left + Math.max(bar, tmp.width() * Math.min(1, card.progress));
             c.drawRoundRect(tmp, bar / 2, bar / 2, fill);
+        }
+        if (card.score >= 0 && card.scoreText != null && card.scoreW > 0) {
+            c.save();
+            c.translate(cell.right - 10 * k * s, cell.bottom - 10 * k * s);
+            c.scale(s, s);
+            float ph = 26 * k, pr = 6 * k, gap = 5 * k, pad = 9 * k;
+            float pw = pad + pr * 2 + gap + card.scoreW + pad;
+            tmp.set(-pw, -ph, 0, 0);
+            scoreBg.setAlpha(Math.round(0xCC * dim));
+            c.drawRoundRect(tmp, ph / 2, ph / 2, scoreBg);
+            float tx = -pw + pad, pcy = -ph / 2;
+            fill.setShader(null);
+            fill.setColor(Ui.alpha(card.scoreFresh ? 0xFFFA320A : 0xFF0AC855, dim));
+            c.drawCircle(tx + pr, pcy + 1 * k, pr, fill);
+            fill.setColor(Ui.alpha(card.scoreFresh ? 0xFF00912D : 0xFF1F7A3A, dim));
+            c.drawOval(tx + pr - 3.5f * k, pcy - pr - 1.5f * k, tx + pr + 3.5f * k, pcy - pr + 2f * k, fill);
+            scoreText.setAlpha(Math.round(255 * dim));
+            c.drawText(card.scoreText, tx + pr * 2 + gap, pcy + scoreHalf, scoreText);
+            scoreText.setAlpha(255);
+            c.restore();
         }
         drawFocus(c, style, cx, cy, s, bw, bh, r0, fa, sweep);
         drawBelow(c, style, card, left, y, bh, fa, dim);

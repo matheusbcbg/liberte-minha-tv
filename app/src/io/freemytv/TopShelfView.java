@@ -71,6 +71,7 @@ final class TopShelfView {
     private TopShelfFeed.Item[] items = new TopShelfFeed.Item[0];
     private final ArrayList<Tmdb.Ticket> tickets = new ArrayList<>();
     private boolean[] asked = new boolean[0];
+    private Ratings[] heroRatings = new Ratings[0];
 
     // UP_NEXT: per-card focus springs, the row's scroll, the edge bump, the sheen.
     private Spring[] cardFocus = new Spring[0];
@@ -183,6 +184,7 @@ final class TopShelfView {
         } else if (asked.length != n) {
             asked = new boolean[n];
         }
+        heroRatings = new Ratings[n];
         ExploreModel.Title[] titles = new ExploreModel.Title[n];
         ExploreModel.Details[] details = new ExploreModel.Details[n];
         for (int i = 0; i < n; i++) {
@@ -190,10 +192,12 @@ final class TopShelfView {
             details[i] = clean[i].details;
         }
         hero.setItems(titles, details);
+        for (int i = 0; i < n; i++) if (details[i] != null) carouselRating(key, i, clean[i], details[i]);
         int index = 0;
         for (int i = 0; keep != null && i < n; i++) if (keep.equals(titles[i].key())) index = i;
         hero.setIndex(index, false);
         if (template != TopShelfFeed.CAROUSEL || !key.equals(this.key)) switchTo(TopShelfFeed.CAROUSEL, key, animate);
+        syncCarouselRatings(key);
         heroButtonFocus();
         backdrop.show(titles[hero.index()].backdrop, animate);
         wantNext();
@@ -214,9 +218,53 @@ final class TopShelfView {
         if (index < 0 || index >= items.length) return;
         items[index].details = d;
         hero.setDetails(index, d);
+        carouselRating(key, index, items[index], d);
         if (state == FOCUSED && index == hero.index()) heroButtonFocus();
         host.a11yChanged();
         host.wake();
+    }
+
+    private void carouselRating(final String forKey, final int index, final TopShelfFeed.Item it, ExploreModel.Details d) {
+        if (it == null || it.title == null || d == null || it.title.kind != ExploreModel.MOVIE) return;
+        if (index < 0 || index >= heroRatings.length) return;
+        final String rKey = Ratings.cacheKey(d.imdbId, false, it.title.id);
+        if (rKey == null) return;
+        try {
+            final TitleRatings tr = TitleRatings.get(context);
+            if (tr == null) return;
+            Ratings cached = tr.cached(rKey);
+            if (cached != null && heroRatings[index] != cached) {
+                heroRatings[index] = cached;
+                hero.setRatings(index, cached);
+            }
+            if (!Tmdb.hasKey() || !Prefs.topShelfPreviews() || TopShelfFeed.networkBlocked()) return;
+            if (!tr.wanted(rKey)) {
+                Ratings after = tr.cached(rKey);
+                if (after != null && heroRatings[index] != after) {
+                    heroRatings[index] = after;
+                    hero.setRatings(index, after);
+                }
+                return;
+            }
+            ExploreModel.Title t = d.t != null ? d.t : it.title;
+            String[] cast = new String[d.cast == null ? 0 : Math.min(10, d.cast.length)];
+            for (int i = 0; i < cast.length; i++) cast[i] = d.cast[i] == null ? null : d.cast[i].name;
+            tr.lookup(rKey, d.imdbId, false, 0, t.year, t.title, t.original, cast, Tmdb.SOON, () -> {
+                try {
+                    if (template != TopShelfFeed.CAROUSEL || !forKey.equals(key) || index >= items.length || items[index] != it) return;
+                    Ratings r = tr.cached(rKey);
+                    if (r != null && index < heroRatings.length && heroRatings[index] != r) {
+                        heroRatings[index] = r;
+                        hero.setRatings(index, r);
+                        host.wake();
+                    }
+                } catch (RuntimeException e) {
+                    host.fault("shelf ratings", e);
+                }
+            });
+        } catch (RuntimeException e) {
+            host.fault("shelf ratings", e);
+        }
     }
 
     /** Anything else: the tile's art over a wash of its colours; line2 already translated (or null). */
@@ -784,6 +832,33 @@ final class TopShelfView {
         backdrop.refresh();
         scheduleAdvance(ADVANCE_MS);
         if (template == TopShelfFeed.UP_NEXT) wantCards();
+        else if (template == TopShelfFeed.CAROUSEL && key != null) {
+            syncCarouselRatings(key);
+            for (int i = 0; i < items.length; i++) {
+                if (items[i] != null && items[i].details != null) carouselRating(key, i, items[i], items[i].details);
+            }
+        }
+    }
+
+    private void syncCarouselRatings(final String forKey) {
+        if (forKey == null) return;
+        try {
+            TitleRatings tr = TitleRatings.get(context);
+            if (tr == null) return;
+            tr.sync(() -> {
+                try {
+                    if (template != TopShelfFeed.CAROUSEL || !forKey.equals(key)) return;
+                    for (int i = 0; i < items.length; i++) {
+                        if (items[i] != null && items[i].details != null) carouselRating(forKey, i, items[i], items[i].details);
+                    }
+                    host.wake();
+                } catch (RuntimeException e) {
+                    host.fault("shelf ratings", e);
+                }
+            });
+        } catch (RuntimeException e) {
+            host.fault("shelf ratings", e);
+        }
     }
 
     void pause() {

@@ -2132,7 +2132,7 @@ public class SettingsActivity extends Activity {
             String why = key.isEmpty() ? Ui.tr("That doesn't look like an OMDb key.") : Recs.checkOmdbKey(key);
             if (why == null) {
                 Prefs.setOmdbKey(key);
-                TitleRatings.keySaved();
+                TitleRatings.keySaved(getContext());
             }
             keyChecked(why, KeyPage.OMDB, Ui.tr("Saved. Titles show their IMDb and Rotten Tomatoes scores."));
             return why;

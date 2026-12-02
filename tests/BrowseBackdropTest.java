@@ -96,6 +96,30 @@ public final class BrowseBackdropTest {
         grant.type = Card.GRANT;
         eq(BrowsePage.backdropOf(grant), null, "Grant card");
 
+        // DetailPage.updateSeasonScores must bump Row.version and reset textGen so BrowseStack re-prepares scoreW.
+        Row seasonsRow = new Row("seasons", Catalog.SEASON, null, "Seasons");
+        Card s1 = new Card();
+        s1.type = Card.SEASON;
+        s1.id = 1;
+        s1.textGen = 1;
+        Card s2 = new Card();
+        s2.type = Card.SEASON;
+        s2.id = 2;
+        s2.textGen = 1;
+        seasonsRow.set(new Card[] {s1, s2}, 2);
+        seasonsRow.state = Row.READY;
+        int versionBefore = seasonsRow.version;
+        java.util.Map<Integer, Integer> scores = new java.util.HashMap<>();
+        scores.put(1, 68);
+        scores.put(2, 45);
+        Ratings seasonRatings = new Ratings("tt7587890", 80, 45, "https://www.rottentomatoes.com/tv/the_rookie", 2, scores);
+        check(DetailPage.updateSeasonScores(seasonsRow, seasonRatings), "season scores applied");
+        check(seasonsRow.version == versionBefore + 1, "seasonsRow.version incremented for BrowseStack.syncCards");
+        check(s1.score == 68 && "68%".equals(s1.scoreText) && s1.scoreFresh && s1.textGen == -1, "season 1 fresh score updated");
+        check(s2.score == 45 && "45%".equals(s2.scoreText) && !s2.scoreFresh && s2.textGen == -1, "season 2 rotten score updated");
+        check(!DetailPage.updateSeasonScores(seasonsRow, seasonRatings), "idempotent when scores unchanged");
+        check(seasonsRow.version == versionBefore + 1, "version unchanged when scores unchanged");
+
         System.out.println("BrowseBackdropTest: " + assertions + " checks passed");
     }
 }

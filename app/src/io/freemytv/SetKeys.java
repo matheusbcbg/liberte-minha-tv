@@ -302,7 +302,7 @@ final class SetKeys {
             why = key.isEmpty() ? Ui.tr("That doesn't look like an OMDb key.") : Recs.checkOmdbKey(key);
             if (why == null) {
                 Prefs.setOmdbKey(key);
-                TitleRatings.keySaved();
+                TitleRatings.keySaved(h.context());
             }
         } catch (Throwable t) {
             Safe.log("settings-key", t);
