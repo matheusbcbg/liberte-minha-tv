@@ -202,12 +202,25 @@ public final class RatingsTest {
                 row("startyear=\"2026\" tomatometerscore=\"73\"", "https://www.rottentomatoes.com/tv/blade_runner_2099", "Blade Runner 2099 &ndash; Limited Series&#160;\u00A0"));
         check(Ratings.rtFind(entityQualifiers, true, 2026, "Blade Runner 2099") != null
                 && Ratings.rtFind(entityQualifiers, true, 2026, "Blade Runner 2099").score == 73, "ndash and numeric/unicode nbsp qualifiers stripped");
+        String numericDashAndParenSeason = section("tvSeries",
+                row("startyear=\"2021\" tomatometerscore=\"74\"", "https://www.rottentomatoes.com/tv/blade_runner_black_lotus", "Blade Runner: Black Lotus &#8211; (Season 1)"));
+        check(Ratings.rtFind(numericDashAndParenSeason, true, 2021, "Blade Runner: Black Lotus") != null
+                && Ratings.rtFind(numericDashAndParenSeason, true, 2021, "Blade Runner: Black Lotus").score == 74, "numeric dash and parenthesized season stripped");
         String emptyScorecardWithRelated = "<media-scorecard><rt-text slot=\"criticsScore\" size=\"1.5\"></rt-text></media-scorecard>"
                 + "<section><tile-dynamic tomatometerscore=\"95\"><rt-text slot=\"critics-score\">95%</rt-text></tile-dynamic></section>"
                 + "<tile-season slot=\"tile\" href=\"/tv/the_rookie/s01\"><rt-text slot=\"critics-score\">68%</rt-text></tile-season>";
         check(Ratings.rtSeriesScore(emptyScorecardWithRelated) < 0, "empty media-scorecard does not steal related tile score");
         int[] fallbackSeason = Ratings.rtSeason(emptyScorecardWithRelated);
         check(fallbackSeason != null && fallbackSeason[0] == 1 && fallbackSeason[1] == 68, "season fallback still works with related tiles");
+        String multiSeasonJsonLd = "<media-scorecard><rt-text slot=\"criticsScore\" size=\"1.5\"></rt-text></media-scorecard>"
+                + "<tile-season slot=\"tile\" href=\"/tv/the_rookie/s01\"><rt-text slot=\"critics-score\">68%</rt-text></tile-season>"
+                + "<tile-season slot=\"tile\" href=\"/tv/the_rookie/s02\"><rt-text slot=\"critics-score\">90%</rt-text></tile-season>"
+                + "<script type=\"application/ld+json\">{\"@type\":\"TVSeries\",\"name\":\"The Rookie\",\"containsSeason\":[{\"@type\":\"TVSeason\",\"seasonNumber\":1,\"aggregateRating\":{\"@type\":\"AggregateRating\",\"ratingValue\":68}}]}</script>";
+        check(Ratings.rtSeriesScore(multiSeasonJsonLd) < 0, "empty scorecard with containsSeason JSON-LD does not steal season 1 score");
+        int[] latestAfterJsonLd = Ratings.rtSeason(multiSeasonJsonLd);
+        check(latestAfterJsonLd != null && latestAfterJsonLd[0] == 2 && latestAfterJsonLd[1] == 90, "latest season wins over containsSeason JSON-LD");
+        String seriesAndSeasonJsonLd = "<script type=\"application/ld+json\">{\"@type\":\"TVSeries\",\"containsSeason\":[{\"@type\":\"TVSeason\",\"aggregateRating\":{\"ratingValue\":68}}],\"aggregateRating\":{\"ratingValue\":81}}</script>";
+        check(Ratings.rtSeriesScore(seriesAndSeasonJsonLd) == 81, "top-level TVSeries aggregateRating wins over containsSeason");
 
         // 3. Cache key & OMDb fallback when TMDB lacks imdb_id.
         check("tt18224594".equals(Ratings.cacheKey("tt18224594", true, 171802)), "valid imdbId used as cache key");

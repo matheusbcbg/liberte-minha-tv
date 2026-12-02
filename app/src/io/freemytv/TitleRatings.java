@@ -498,7 +498,8 @@ final class TitleRatings {
                 boolean seasons = t.optBoolean("sc", false);
                 if (older && (r == null || r.tomatometer < 0 || (isTv && r.seasonScores.isEmpty()))) rtKnown = false;
                 String en = t.has("n") ? t.optString("n", "") : null;
-                entries.put(id, new Entry(at, r, omdb, rtKnown, isTv, seasons, en));
+                Entry cur = entries.get(id);
+                if (cur == null || at > cur.at) entries.put(id, new Entry(at, r, omdb, rtKnown, isTv, seasons, en));
             }
         } catch (IOException | JSONException | RuntimeException e) {
             Safe.log("ratings read", e);

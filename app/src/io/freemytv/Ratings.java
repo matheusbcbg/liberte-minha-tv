@@ -202,7 +202,7 @@ final class Ratings {
     private static final Pattern NAME = Pattern.compile("<a\\b([^>]*data-qa=\"info-name\"[^>]*)>(.*?)</a>", Pattern.DOTALL);
     private static final Pattern RT_PAGE = Pattern.compile("^https://www\\.rottentomatoes\\.com/(m|tv)/[A-Za-z0-9_-]+/?$");
     private static final Pattern RT_SERIES_SUFFIX = Pattern.compile(
-            "(?iu)(?:\\s*[:\\-–—]\\s*(?:limited series|miniseries|mini-series|season\\s+\\d+)|\\s*\\((?:limited series|miniseries|mini-series|(?:19|20)\\d\\d)\\))+\\s*$");
+            "(?iu)(?:\\s*[:\\-–—]\\s*(?:limited series|miniseries|mini-series|season\\s+\\d+)|\\s*\\((?:limited series|miniseries|mini-series|season\\s+\\d+|(?:19|20)\\d\\d)\\))+\\s*$");
 
     /** RT shows at most this many titles per list: a full one may have cut the right title off. */
     private static final int RT_LIST = 10;
@@ -255,7 +255,8 @@ final class Ratings {
                 String plainName = plain(rawName);
                 String cleanName = rawName.replaceAll("<[^>]*>", " ")
                         .replace("&nbsp;", " ").replace("&#160;", " ").replace('\u00A0', ' ')
-                        .replace("&ndash;", "-").replace("&mdash;", "-").trim();
+                        .replace("&ndash;", "-").replace("&#8211;", "-").replace("&#x2013;", "-")
+                        .replace("&mdash;", "-").replace("&#8212;", "-").replace("&#x2014;", "-").trim();
                 String strippedName = plain(RT_SERIES_SUFFIX.matcher(cleanName).replaceFirst(""));
                 if (!wanted.contains(plainName) && !(tv && !strippedName.isEmpty() && wanted.contains(strippedName))) {
                     // Another name (RT calls Kalki 2898 AD "KALKI"): the same year and two of the same cast.
@@ -334,13 +335,16 @@ final class Ratings {
     static int rtSeriesScore(String html) {
         if (html == null || html.isEmpty()) return -1;
         String stripped = SEASON_TILE.matcher(html).replaceAll("");
+        boolean hasScorecard = false;
         Matcher sc = MEDIA_SCORECARD.matcher(stripped);
         if (sc.find()) {
+            hasScorecard = true;
             int score = scorecardScore(sc.group(1), sc.group(2));
             if (score >= 0) return score;
         } else {
             Matcher sb = SCORE_BOARD.matcher(stripped);
             if (sb.find()) {
+                hasScorecard = true;
                 int score = scorecardScore(sb.group(1), sb.group(2));
                 if (score >= 0) return score;
             } else {
@@ -349,12 +353,56 @@ final class Ratings {
                 if (score >= 0) return score;
             }
         }
-        Matcher json = SERIES_SCORE_JSON.matcher(stripped);
+        if (hasScorecard && !rtSeasons(html).isEmpty()) return -1;
+        Matcher json = SERIES_SCORE_JSON.matcher(stripJsonKey(stripped, "\"containsSeason\""));
         if (json.find()) {
             int score = Integer.parseInt(json.group(1));
             if (score <= 100) return score;
         }
         return -1;
+    }
+
+    /** Strips `"key": [...]` or `"key": {...}` blocks (e.g. containsSeason) without regex backtracking. */
+    private static String stripJsonKey(String s, String key) {
+        int pos = s.indexOf(key);
+        if (pos < 0) return s;
+        StringBuilder out = new StringBuilder(s.length());
+        int from = 0;
+        while (pos >= 0) {
+            int i = pos + key.length();
+            while (i < s.length() && Character.isWhitespace(s.charAt(i))) i++;
+            if (i < s.length() && s.charAt(i) == ':') {
+                i++;
+                while (i < s.length() && Character.isWhitespace(s.charAt(i))) i++;
+                if (i < s.length() && (s.charAt(i) == '[' || s.charAt(i) == '{')) {
+                    char open = s.charAt(i), close = open == '[' ? ']' : '}';
+                    int depth = 1;
+                    boolean inStr = false, esc = false;
+                    i++;
+                    while (i < s.length() && depth > 0) {
+                        char ch = s.charAt(i++);
+                        if (inStr) {
+                            if (esc) esc = false;
+                            else if (ch == '\\') esc = true;
+                            else if (ch == '"') inStr = false;
+                        } else if (ch == '"') {
+                            inStr = true;
+                        } else if (ch == open) {
+                            depth++;
+                        } else if (ch == close) {
+                            depth--;
+                        }
+                    }
+                    out.append(s, from, pos);
+                    from = i;
+                    pos = s.indexOf(key, from);
+                    continue;
+                }
+            }
+            pos = s.indexOf(key, pos + key.length());
+        }
+        out.append(s, from, s.length());
+        return out.toString();
     }
 
     private static int scorecardScore(String attrText, String bodyText) {

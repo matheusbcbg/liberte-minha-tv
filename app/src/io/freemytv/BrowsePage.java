@@ -257,6 +257,7 @@ final class BrowsePage extends ExplorePage implements BrowseStack.Host {
 
     private void heroRating(final int at, final ExploreModel.Title item, ExploreModel.Details d) {
         if (item == null || d == null || item.kind != ExploreModel.MOVIE) return;
+        if (at < 0 || at >= heroRatings.length || at >= heroRatingsAsked.length) return;
         final String rKey = Ratings.cacheKey(d.imdbId, false, item.id);
         if (rKey == null) return;
         try {
@@ -267,7 +268,7 @@ final class BrowsePage extends ExplorePage implements BrowseStack.Host {
                 heroRatings[at] = cached;
                 hero.setRatings(at, cached);
             }
-            if (at >= heroRatingsAsked.length || rKey.equals(heroRatingsAsked[at])) return;
+            if (rKey.equals(heroRatingsAsked[at])) return;
             if (!tr.wanted(rKey)) {
                 Ratings after = tr.cached(rKey);
                 if (after != null && heroRatings[at] != after) {
@@ -288,7 +289,7 @@ final class BrowsePage extends ExplorePage implements BrowseStack.Host {
                 String curKey = curD == null ? rKey : Ratings.cacheKey(curD.imdbId, false, heroItems[at].id);
                 if (!rKey.equals(curKey)) return;
                 Ratings r = tr.cached(rKey);
-                if (r != null) {
+                if (r != null && at < heroRatings.length) {
                     heroRatings[at] = r;
                     hero.setRatings(at, r);
                     host.wake();
