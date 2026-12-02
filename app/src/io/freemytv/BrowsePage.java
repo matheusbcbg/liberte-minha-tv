@@ -1097,6 +1097,7 @@ final class BrowsePage extends ExplorePage implements BrowseStack.Host {
     @Override void resume() {
         resumed = true;
         scheduleAdvance();
+        syncHeroRatings();
     }
 
     @Override void pause() {
@@ -1139,27 +1140,32 @@ final class BrowsePage extends ExplorePage implements BrowseStack.Host {
         else if (heroItems.length > 0) {
             hero.setItems(heroItems, heroDetails);   // installed offers may have changed
             for (int i = 0; i < heroRatings.length; i++) if (heroRatings[i] != null) hero.setRatings(i, heroRatings[i]);
-            java.util.Arrays.fill(heroRatingsAsked, null);
-            try {
-                TitleRatings tr = TitleRatings.get(context());
-                if (tr != null) {
-                    final int gen = generation;
-                    tr.sync(() -> {
-                        if (stale(gen)) return;
-                        java.util.Arrays.fill(heroRatingsAsked, null);
-                        for (int i = 0; i < heroItems.length && i < heroDetails.length; i++) {
-                            if (heroDetails[i] != null) heroRating(i, heroItems[i], heroDetails[i]);
-                        }
-                    });
-                }
-            } catch (RuntimeException e) {
-                Safe.log("hero ratings", e);
-            }
-            for (int i = 0; i < heroItems.length && i < heroDetails.length; i++) {
-                if (heroDetails[i] != null) heroRating(i, heroItems[i], heroDetails[i]);
-            }
+            syncHeroRatings();
         }
         if (failedPage) retryPage();
+    }
+
+    private void syncHeroRatings() {
+        if (heroItems.length == 0) return;
+        java.util.Arrays.fill(heroRatingsAsked, null);
+        try {
+            TitleRatings tr = TitleRatings.get(context());
+            if (tr != null) {
+                final int gen = generation;
+                tr.sync(() -> {
+                    if (stale(gen)) return;
+                    java.util.Arrays.fill(heroRatingsAsked, null);
+                    for (int i = 0; i < heroItems.length && i < heroDetails.length; i++) {
+                        if (heroDetails[i] != null) heroRating(i, heroItems[i], heroDetails[i]);
+                    }
+                });
+            }
+        } catch (RuntimeException e) {
+            Safe.log("hero ratings", e);
+        }
+        for (int i = 0; i < heroItems.length && i < heroDetails.length; i++) {
+            if (heroDetails[i] != null) heroRating(i, heroItems[i], heroDetails[i]);
+        }
     }
 
     @Override void watchChanged() {

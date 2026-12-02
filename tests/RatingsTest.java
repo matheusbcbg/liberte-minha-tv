@@ -189,6 +189,8 @@ public final class RatingsTest {
         check(Ratings.rtSeriesScore(jsonLdPage) == 71, "series json-ld aggregateRating");
         String decimalJsonLd = "<script type=\"application/ld+json\">{\"aggregateRating\":{\"ratingValue\":7.8}}</script>";
         check(Ratings.rtSeriesScore(decimalJsonLd) < 0, "decimal ratingValue is not a Tomatometer");
+        String tenZeroJsonLd = "<script type=\"application/ld+json\">{\"aggregateRating\":{\"ratingValue\":10.0}}</script>";
+        check(Ratings.rtSeriesScore(tenZeroJsonLd) < 0, "10.0 decimal ratingValue is not a Tomatometer");
         check(Ratings.rtSeriesScore("<media-scorecard><rt-text slot=\"criticsScore\">105%</rt-text></media-scorecard>") < 0, "series score out of range");
         check(Ratings.rtSeriesScore(null) < 0 && Ratings.rtSeriesScore("") < 0, "empty series page");
         String titled2099 = section("tvSeries",
@@ -228,6 +230,7 @@ public final class RatingsTest {
         hit = Ratings.rtFind(unicodeAndQuotes, false, 2026, "Blade Runner");
         check(hit != null && hit.score == 84, "curly quote and ellipsis entities decoded");
         check("bad".equals(Ratings.plain("bad&#99999999;&#xD800;")), "out-of-range and surrogate numeric entities ignored safely");
+        check("fire and ice".equals(Ratings.plain("Fire &#38; Ice")) && "fire and ice".equals(Ratings.plain("Fire &#x26; Ice")), "numeric ampersand entities become and");
         String emptyScorecardWithRelated = "<media-scorecard><rt-text slot=\"criticsScore\" size=\"1.5\"></rt-text></media-scorecard>"
                 + "<section><tile-dynamic tomatometerscore=\"95\"><rt-text slot=\"critics-score\">95%</rt-text></tile-dynamic></section>"
                 + "<tile-season slot=\"tile\" href=\"/tv/the_rookie/s01\"><rt-text slot=\"critics-score\">68%</rt-text></tile-season>";
@@ -256,6 +259,7 @@ public final class RatingsTest {
         check(Ratings.omdbAccept("True", "series", "2026", true, 2026), "omdb series accepted");
         check(Ratings.omdbAccept("True", "series", "2021-2022", true, 2021), "omdb series range year accepted");
         check(Ratings.omdbAccept("True", "series", "2021\u20132022", true, 2021), "omdb series en-dash range year accepted");
+        check(Ratings.omdbAccept("True", "series", "2021\u2013", true, 2021), "omdb ongoing series year accepted");
         check(!Ratings.omdbAccept("True", "movie", "2026", true, 2026), "omdb movie rejected for tv");
         check(!Ratings.omdbAccept("True", "series", "2020", true, 2026), "omdb wrong year rejected");
         check(Ratings.imdbScoreFromFraction("7.5/10") == 75, "fraction score parsed");
@@ -263,8 +267,8 @@ public final class RatingsTest {
 
         // R2: Individual per-season RT ratings for multi-season series.
         String multiSeason = "<tile-season slot=\"tile\" href=\"/tv/the_rookie/s09\" skeleton=\"panel\"><rt-text slot=\"critics-score\" size=\"0.75\"></rt-text></tile-season>"
-                + "<tile-season slot=\"tile\" href=\"https://www.rottentomatoes.com/tv/the_rookie/s03\" skeleton=\"panel\"><rt-text slot=\"criticsScore\">95%</rt-text></tile-season>"
-                + "<tile-season slot=\"tile\" href=\"/tv/the_rookie/s02\" skeleton=\"panel\"><rt-text slot=\"critics-score\">90%</rt-text></tile-season>"
+                + "<tile-season slot=\"tile\" href=\"https://www.rottentomatoes.com/tv/the_rookie/s03?cmp=1\" skeleton=\"panel\"><rt-text slot=\"criticsScore\">95%</rt-text></tile-season>"
+                + "<tile-season slot=\"tile\" href=\"/tv/the_rookie/s2\" skeleton=\"panel\"><rt-text slot=\"critics-score\">90%</rt-text></tile-season>"
                 + "<tile-season slot=\"tile\" href=\"/tv/the_rookie/s01\" skeleton=\"panel\"><rt-text slot=\"critics-score\">68%</rt-text></tile-season>";
         java.util.Map<Integer, Integer> bySeason = Ratings.rtSeasons(multiSeason);
         check(bySeason.size() == 3 && bySeason.get(1) == 68 && bySeason.get(2) == 90 && bySeason.get(3) == 95, "all scored seasons parsed");
@@ -279,6 +283,9 @@ public final class RatingsTest {
         Ratings movieRotten = new Ratings("tt0000001", 55, 42, "https://www.rottentomatoes.com/m/x");
         Ratings.HeroScore heroRotten = Ratings.heroScore(true, false, movieRotten, 5.5f, 100);
         check(heroRotten != null && heroRotten.isRt && heroRotten.tomatometer == 42 && !heroRotten.fresh, "hero movie shows rotten RT score");
+        Ratings movieZero = new Ratings("tt0000003", 30, 0, "https://www.rottentomatoes.com/m/z");
+        Ratings.HeroScore heroZero = Ratings.heroScore(true, false, movieZero, 3.0f, 100);
+        check(heroZero != null && heroZero.isRt && heroZero.tomatometer == 0 && !heroZero.fresh, "hero movie shows 0% RT score");
         Ratings movieNoRt = new Ratings("tt0000002", 75, -1, null);
         Ratings.HeroScore heroFallback = Ratings.heroScore(true, false, movieNoRt, 7.4f, 50);
         check(heroFallback != null && !heroFallback.isRt && Math.abs(heroFallback.tmdbVote - 7.4f) < 0.01f, "hero movie falls back to TMDB when no RT");

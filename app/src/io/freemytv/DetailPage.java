@@ -944,6 +944,10 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
         host.handler().removeCallbacks(links);
     }
 
+    @Override void resume() {
+        syncRatings();
+    }
+
     @Override void destroy() {
         super.destroy();
         host.handler().removeCallbacks(links);
@@ -972,21 +976,7 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
             header.prepare();
             makeRows();
             settleFocus();   // the buttons may have changed under the focus
-            try {
-                TitleRatings tr = TitleRatings.get(context());
-                if (tr != null) {
-                    final int gen = generation;
-                    tr.sync(() -> {
-                        if (stale(gen) || details == null) return;
-                        ratingsAskedKey = null;
-                        refreshRatings();
-                        lookupRatings();
-                    });
-                }
-            } catch (RuntimeException e) {
-                Safe.log("ratings", e);
-            }
-            lookupRatings();
+            syncRatings();
         } else if (failed) {
             failed = false;
             final int gen = generation;
@@ -994,6 +984,26 @@ final class DetailPage extends ExplorePage implements BrowseStack.Host {
                 if (!stale(gen) && d != null) deliver(d, status);
             });
         }
+    }
+
+    private void syncRatings() {
+        if (details == null) return;
+        ratingsAskedKey = null;
+        try {
+            TitleRatings tr = TitleRatings.get(context());
+            if (tr != null) {
+                final int gen = generation;
+                tr.sync(() -> {
+                    if (stale(gen) || details == null) return;
+                    ratingsAskedKey = null;
+                    refreshRatings();
+                    lookupRatings();
+                });
+            }
+        } catch (RuntimeException e) {
+            Safe.log("ratings", e);
+        }
+        lookupRatings();
     }
 
     // MARK: - TalkBack (group 3: buttons 3001…, the synopsis 3100)

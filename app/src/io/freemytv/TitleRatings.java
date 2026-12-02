@@ -66,10 +66,14 @@ final class TitleRatings {
 
     /** A key was saved in Settings (OMDb just accepted it): a refusal from before doesn't count. */
     static void keySaved() {
+        keySaved(null);
+    }
+
+    static void keySaved(Context c) {
         keySaved = true;   // the file, if not read yet, mustn't bring the refusal back (read() writes it again)
         refused = 0;
         refusedAt = 0;
-        TitleRatings r = instance;
+        TitleRatings r = instance != null ? instance : get(c);
         if (r != null) {
             r.omdbRetryAt = 0;
             r.write();
@@ -505,7 +509,7 @@ final class TitleRatings {
                 if (!r.any() && rtUrl == null && resolvedImdb == null) r = null;
                 // Kept by 2.0.3 (no "o"): OMDb only, so RT is settled only where OMDb had its score.
                 boolean omdb = t.optBoolean("o", true), rtKnown = t.has("s") ? t.optBoolean("s") : r != null && r.tomatometer >= 0;
-                boolean isTv = t.optBoolean("tv", id.startsWith("tv:"));
+                boolean isTv = t.optBoolean("tv", id.startsWith("tv:") || Ratings.seriesPage(rtUrl));
                 boolean seasons = t.optBoolean("sc", false);
                 if (older && (r == null || r.tomatometer < 0 || (isTv && r.seasonScores.isEmpty()))) rtKnown = false;
                 String en = t.has("n") ? t.optString("n", "") : null;
