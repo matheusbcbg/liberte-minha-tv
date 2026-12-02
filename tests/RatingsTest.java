@@ -206,6 +206,17 @@ public final class RatingsTest {
                 row("startyear=\"2021\" tomatometerscore=\"74\"", "https://www.rottentomatoes.com/tv/blade_runner_black_lotus", "Blade Runner: Black Lotus &#8211; (Season 1)"));
         check(Ratings.rtFind(numericDashAndParenSeason, true, 2021, "Blade Runner: Black Lotus") != null
                 && Ratings.rtFind(numericDashAndParenSeason, true, 2021, "Blade Runner: Black Lotus").score == 74, "numeric dash and parenthesized season stripped");
+        String movieEntities = section("movie",
+                row("release-year=\"2007\" tomatometer-score=\"91\"", "https://www.rottentomatoes.com/m/blade_runner_the_final_cut", "Blade Runner &#8211; The Final Cut")
+                + row("release-year=\"2026\" tomatometer-score=\"85\"", "https://www.rottentomatoes.com/m/blade_runner_2099_film", "Blade Runner&#160;Next"));
+        hit = Ratings.rtFind(movieEntities, false, 2007, "Blade Runner - The Final Cut");
+        check(hit != null && hit.score == 91, "movie title with numeric ndash entity matched");
+        hit = Ratings.rtFind(movieEntities, false, 2026, "Blade Runner Next");
+        check(hit != null && hit.score == 85, "movie title with numeric nbsp entity matched");
+        String apostropheSeries = section("tvSeries",
+                row("startyear=\"2013\" tomatometerscore=\"95\"", "https://www.rottentomatoes.com/tv/marvels_agents_of_shield", "Marvel&#8217;s Agents of S.H.I.E.L.D."));
+        hit = Ratings.rtFind(apostropheSeries, true, 2013, "Marvel's Agents of S.H.I.E.L.D.");
+        check(hit != null && hit.score == 95, "series title with curly apostrophe entity matched");
         String emptyScorecardWithRelated = "<media-scorecard><rt-text slot=\"criticsScore\" size=\"1.5\"></rt-text></media-scorecard>"
                 + "<section><tile-dynamic tomatometerscore=\"95\"><rt-text slot=\"critics-score\">95%</rt-text></tile-dynamic></section>"
                 + "<tile-season slot=\"tile\" href=\"/tv/the_rookie/s01\"><rt-text slot=\"critics-score\">68%</rt-text></tile-season>";

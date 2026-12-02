@@ -253,10 +253,7 @@ final class Ratings {
                 if (tv && y < 0) y = yearOf(at.get("releaseyear"));
                 String rawName = a.group(2);
                 String plainName = plain(rawName);
-                String cleanName = rawName.replaceAll("<[^>]*>", " ")
-                        .replace("&nbsp;", " ").replace("&#160;", " ").replace('\u00A0', ' ')
-                        .replace("&ndash;", "-").replace("&#8211;", "-").replace("&#x2013;", "-")
-                        .replace("&mdash;", "-").replace("&#8212;", "-").replace("&#x2014;", "-").trim();
+                String cleanName = decodeEntities(rawName.replaceAll("<[^>]*>", " ")).trim();
                 String strippedName = plain(RT_SERIES_SUFFIX.matcher(cleanName).replaceFirst(""));
                 if (!wanted.contains(plainName) && !(tv && !strippedName.isEmpty() && wanted.contains(strippedName))) {
                     // Another name (RT calls Kalki 2898 AD "KALKI"): the same year and two of the same cast.
@@ -468,11 +465,20 @@ final class Ratings {
         return m.matches() ? Integer.parseInt(m.group(1)) : -1;
     }
 
+    private static String decodeEntities(String s) {
+        return s.replace("&amp;", "&").replace("&quot;", "\"")
+                .replace("&#39;", "'").replace("&#x27;", "'").replace("&apos;", "'")
+                .replace("&rsquo;", "'").replace("&#8217;", "'").replace("&#x2019;", "'")
+                .replace("&lsquo;", "'").replace("&#8216;", "'").replace("&#x2018;", "'")
+                .replace("&nbsp;", " ").replace("&#160;", " ").replace("&#xA0;", " ").replace("&#xa0;", " ").replace('\u00A0', ' ')
+                .replace("&ndash;", "-").replace("&#8211;", "-").replace("&#x2013;", "-")
+                .replace("&mdash;", "-").replace("&#8212;", "-").replace("&#x2014;", "-");
+    }
+
     /** A name to compare: entities decoded, no accents, lowercase, words of letters and digits. */
     static String plain(String s) {
         if (s == null) return "";
-        s = s.replaceAll("<[^>]*>", " ").replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
-                .replace("&#x27;", "'").replace("&apos;", "'").replace("&nbsp;", " ").replace("&", " and ");
+        s = decodeEntities(s.replaceAll("<[^>]*>", " ")).replace("&", " and ");
         s = Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT);
         return s.replaceAll("[^\\p{L}\\p{N}]+", " ").trim();
     }
