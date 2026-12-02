@@ -53,7 +53,8 @@ final class TitleRatings {
     /** Refused key's hashCode (OMDb said "Invalid API key!") and when, from the file; 0 = none. */
     private static volatile int refused;
     private static volatile long refusedAt;
-    private static volatile boolean keySaved;
+    private static int keyGen;
+    private static boolean keyCleared;
     private static final long REFUSED_FOR = 24 * 3600_000L;   // a new key works once its e-mail's link is opened
 
     /** An OMDb key is set and OMDb hasn't refused it in the last day. */
@@ -70,13 +71,17 @@ final class TitleRatings {
     }
 
     static void keySaved(Context c) {
-        keySaved = true;   // the file, if not read yet, mustn't bring the refusal back (read() writes it again)
-        refused = 0;
-        refusedAt = 0;
+        final int gen;
+        synchronized (TitleRatings.class) {
+            gen = ++keyGen;
+            keyCleared = true;
+            refused = 0;
+            refusedAt = 0;
+        }
         TitleRatings r = instance != null ? instance : get(c);
         if (r != null) {
             r.omdbRetryAt = 0;
-            r.write();
+            r.clearRefusal(gen);
         }
     }
 
@@ -277,8 +282,10 @@ final class TitleRatings {
                     omdbDone = true;
                 }
             } catch (Refused e) {
-                refused = key.hashCode();
-                refusedAt = System.currentTimeMillis();
+                synchronized (TitleRatings.class) {
+                    refused = key.hashCode();
+                    refusedAt = System.currentTimeMillis();
+                }
             } catch (IOException | JSONException | RuntimeException e) {
                 omdbRetryAt = SystemClock.elapsedRealtime() + BACKOFF;   // the day's limit or the network: not again right away
                 Safe.log("omdb", e);
@@ -443,36 +450,51 @@ final class TitleRatings {
     }
 
     private synchronized void read() {
+        read(true);
+    }
+
+    private synchronized void read(boolean applyRefused) {
         if (loaded) return;
         try {
-            readFile();
+            readFile(applyRefused);
         } finally {
             loaded = true;
         }
-        if (keySaved) write();   // a key saved before the file was read: its old refusal is gone for good
     }
 
     private synchronized boolean readIfChanged() {
+        return readIfChanged(true);
+    }
+
+    private synchronized boolean readIfChanged(boolean applyRefused) {
         if (!loaded) {
-            read();
+            read(applyRefused);
             return fileMtime != 0;
         }
         long m = file.isFile() ? file.lastModified() : 0;
         if (m != 0 && m != fileMtime) {
-            readFile();
+            readFile(applyRefused);
             return true;
         }
         return false;
     }
 
-    private void readFile() {
+    private void readFile(boolean applyRefused) {
         if (!file.isFile()) return;
         fileMtime = file.lastModified();
+        final int g;
+        synchronized (TitleRatings.class) {
+            g = keyGen;
+        }
         try (InputStream in = new FileInputStream(file)) {
             JSONObject o = new JSONObject(read(in, 4 << 20));
-            if (!keySaved) {
-                refused = o.optInt("refused", 0);
-                refusedAt = o.optLong("refusedAt", 0);
+            if (applyRefused) {
+                synchronized (TitleRatings.class) {
+                    if (g == keyGen && !keyCleared) {
+                        refused = o.optInt("refused", 0);
+                        refusedAt = o.optLong("refusedAt", 0);
+                    }
+                }
             }
             day = o.optString("day", "");
             calls = o.optInt("calls", 0);
@@ -521,53 +543,77 @@ final class TitleRatings {
         }
     }
 
-    /** On Safe.IO: the whole file again (.part, then renamed). */
-    private void write() {
+    /** Reloads any newer entries from disk before persisting the cleared refusal so :home never clobbers :explore's cache. */
+    private void clearRefusal(final int gen) {
         Safe.IO.execute(Safe.wrap("ratings write", () -> {
-            try {
-                JSONObject o = new JSONObject();
-                synchronized (this) {
-                    o.put("day", day);
-                    o.put("calls", calls);
-                    o.put("rtCalls", rtCalls);
-                    o.put("v", VERSION);
+            synchronized (this) {
+                readIfChanged(false);
+                synchronized (TitleRatings.class) {
+                    refused = 0;
+                    refusedAt = 0;
                 }
-                o.put("refused", refused);
-                o.put("refusedAt", refusedAt);
-                JSONObject titles = new JSONObject();
-                Set<String> ids = new HashSet<>(entries.keySet());
-                for (String id : ids) {
-                    Entry e = entries.get(id);
-                    if (e == null) continue;
-                    JSONObject t = new JSONObject();
-                    t.put("at", e.at);
-                    t.put("o", e.omdb);
-                    t.put("s", e.rt);
-                    if (e.tv) t.put("tv", true);
-                    if (e.seasons) t.put("sc", true);
-                    if (e.en != null) t.put("n", e.en);
-                    if (e.r != null) {
-                        if (e.r.imdbId != null && !e.r.imdbId.equals(id)) t.put("id", e.r.imdbId);
-                        t.put("i", e.r.imdb);
-                        t.put("rt", e.r.tomatometer);
-                        if (e.r.rtUrl != null) t.put("u", e.r.rtUrl);
-                        if (e.r.season > 0) t.put("se", e.r.season);
-                        if (!e.r.seasonScores.isEmpty()) {
-                            JSONObject sso = new JSONObject();
-                            for (Map.Entry<Integer, Integer> se : e.r.seasonScores.entrySet()) {
-                                sso.put(String.valueOf(se.getKey()), se.getValue());
-                            }
-                            t.put("ss", sso);
-                        }
+                if (writeNow()) {
+                    synchronized (TitleRatings.class) {
+                        if (keyGen == gen) keyCleared = false;
                     }
-                    titles.put(id, t);
                 }
-                o.put("titles", titles);
-                BrProviders.writeAtomically(file, o.toString().getBytes(StandardCharsets.UTF_8));
-                fileMtime = file.lastModified();
-            } catch (IOException | JSONException e) {
-                Safe.log("ratings write", e);
             }
         }));
+    }
+
+    /** On Safe.IO: the whole file again (.part, then renamed). */
+    private void write() {
+        Safe.IO.execute(Safe.wrap("ratings write", this::writeNow));
+    }
+
+    private boolean writeNow() {
+        try {
+            JSONObject o = new JSONObject();
+            synchronized (this) {
+                o.put("day", day);
+                o.put("calls", calls);
+                o.put("rtCalls", rtCalls);
+                o.put("v", VERSION);
+            }
+            synchronized (TitleRatings.class) {
+                o.put("refused", refused);
+                o.put("refusedAt", refusedAt);
+            }
+            JSONObject titles = new JSONObject();
+            Set<String> ids = new HashSet<>(entries.keySet());
+            for (String id : ids) {
+                Entry e = entries.get(id);
+                if (e == null) continue;
+                JSONObject t = new JSONObject();
+                t.put("at", e.at);
+                t.put("o", e.omdb);
+                t.put("s", e.rt);
+                if (e.tv) t.put("tv", true);
+                if (e.seasons) t.put("sc", true);
+                if (e.en != null) t.put("n", e.en);
+                if (e.r != null) {
+                    if (e.r.imdbId != null && !e.r.imdbId.equals(id)) t.put("id", e.r.imdbId);
+                    t.put("i", e.r.imdb);
+                    t.put("rt", e.r.tomatometer);
+                    if (e.r.rtUrl != null) t.put("u", e.r.rtUrl);
+                    if (e.r.season > 0) t.put("se", e.r.season);
+                    if (!e.r.seasonScores.isEmpty()) {
+                        JSONObject sso = new JSONObject();
+                        for (Map.Entry<Integer, Integer> se : e.r.seasonScores.entrySet()) {
+                            sso.put(String.valueOf(se.getKey()), se.getValue());
+                        }
+                        t.put("ss", sso);
+                    }
+                }
+                titles.put(id, t);
+            }
+            o.put("titles", titles);
+            BrProviders.writeAtomically(file, o.toString().getBytes(StandardCharsets.UTF_8));
+            fileMtime = file.lastModified();
+            return true;
+        } catch (IOException | JSONException e) {
+            Safe.log("ratings write", e);
+            return false;
+        }
     }
 }
