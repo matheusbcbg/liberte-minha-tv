@@ -106,25 +106,8 @@ def draw_gamepad_silhouette(d, gx, gy, body_fill, outline_col, accent_col, scale
 
 
 def draw_badge(canvas, text, accent_rgb, y_frac=0.675, size=24):
-    """Subtle translucent dark glass badge, cleanly above the AppTiles bottom label zone."""
-    def _draw(d):
-        f = load_font(size * S, 680)
-        box = d.textbbox((0, 0), text, font=f)
-        tw, th = box[2] - box[0], box[3] - box[1]
-        pad_x, pad_y = 20 * S, 9 * S
-        bw, bh = tw + 2 * pad_x, th + 2 * pad_y
-        cx, cy = CW // 2, int(CH * y_frac)
-        rect = (cx - bw // 2, cy - bh // 2, cx + bw // 2, cy + bh // 2)
-        ar, ag, ab = accent_rgb
-        d.rounded_rectangle(
-            rect,
-            radius=bh // 2,
-            fill=(16, 18, 24, 195),
-            outline=(ar, ag, ab, 170),
-            width=max(2, S),
-        )
-        d.text((cx - tw // 2 - box[0], cy - th // 2 - box[1]), text, font=f, fill=(245, 246, 250, 240))
-    compose_layer(canvas, _draw)
+    """Intentionally omitted: AppTiles draws the localized or custom label cleanly in the lower third."""
+    return
 
 
 def draw_ps5(img):
